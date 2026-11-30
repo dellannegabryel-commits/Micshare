@@ -35,8 +35,6 @@ yarn-error.log*
 # Expo / Native
 .expo/
 .expo-shared/
-android/
-ios/
 
 # IDE
 .idea/
