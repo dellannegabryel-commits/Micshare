@@ -10,8 +10,12 @@
 //! | 4      | 4    | `seq` u32        | +1 por frame                   |
 //! | 8      | 4    | `capture_ts` u32 | ms do relógio do celular       |
 //! | 12     | 2    | `payload_len` u16| valida contra o datagrama       |
-//! | 14     | 1    | `channels` `1`   |                                |
+//! | 14     | 1    | `channels` `1`   | fora disso o frame é descartado |
 //! | 15     | 1    | `codec`          | 0 = PCM s16le, 1 = Opus        |
+//!
+//! O payload é PCM s16le (`FRAME_SAMPLES * 2` bytes) com `codec = 0`, ou
+//! **um** pacote Opus de 10 ms com `codec = 1` — o datagrama nunca carrega
+//! dois pacotes, então o `seq` continua adiantando de 1 em 1 frame de 10 ms.
 
 use byteorder::{BigEndian, ByteOrder};
 use serde::{Deserialize, Serialize};
@@ -28,6 +32,9 @@ pub const VERSION: u8 = 1;
 /// Payload máximo aceito (evita estouro de MTU).
 pub const MAX_PAYLOAD_LEN: u16 = 1472;
 
+/// Único número de canais suportado pelo protocolo.
+pub const CHANNELS: u8 = 1;
+
 /// Flag: frame de silêncio (PLC).
 pub const FLAG_SILENCE: u8 = 0b0000_0001;
 
@@ -40,7 +47,7 @@ pub const FLAG_MUTED: u8 = 0b0000_0010;
 pub enum AudioCodec {
     /// PCM 16-bit little-endian (MVP).
     Pcm16 = 0,
-    /// Opus (Fase 2).
+    /// Opus 48 kHz mono, pacote de 10 ms (fase 8).
     Opus = 1,
 }
 
@@ -74,6 +81,10 @@ pub enum FrameError {
     BadPayloadLen,
     /// O tamanho real não bate com `payload_len`.
     LengthMismatch,
+    /// Byte de codec fora de `{0, 1}`.
+    BadCodec,
+    /// Canal diferente de `1`.
+    BadChannels,
 }
 
 impl std::fmt::Display for FrameError {
@@ -84,6 +95,8 @@ impl std::fmt::Display for FrameError {
             Self::BadVersion => write!(f, "versão não suportada"),
             Self::BadPayloadLen => write!(f, "payload_len fora da faixa"),
             Self::LengthMismatch => write!(f, "tamanho real difere de payload_len"),
+            Self::BadCodec => write!(f, "codec não suportado"),
+            Self::BadChannels => write!(f, "canais diferentes de 1"),
         }
     }
 }
@@ -99,7 +112,7 @@ impl AudioFrameHeader {
             seq,
             capture_ts,
             payload_len,
-            channels: 1,
+            channels: CHANNELS,
             codec,
         }
     }
@@ -134,8 +147,10 @@ impl AudioFrameHeader {
 
     /// Valida e decodifica um datagrama de áudio.
     ///
-    /// Aplica a regra do §3.2: magic, versão e `payload_len` precisam bater
-    /// com o tamanho real do datagrama.
+    /// Aplica a regra do §3.2: magic, versão, `payload_len` contra o tamanho
+    /// real, `channels == 1` e `codec ∈ {0, 1}`. Codec inválido é erro — nunca
+    /// uma queda silenciosa para PCM, que entregaria áudio corrompido como se
+    /// fosse válido.
     pub fn decode(datagram: &[u8]) -> Result<(Self, &[u8]), FrameError> {
         if datagram.len() < HEADER_LEN {
             return Err(FrameError::TooShort);
@@ -163,8 +178,11 @@ impl AudioFrameHeader {
         let codec = match datagram[15] {
             0 => AudioCodec::Pcm16,
             1 => AudioCodec::Opus,
-            _ => AudioCodec::Pcm16,
+            _ => return Err(FrameError::BadCodec),
         };
+        if datagram[14] != CHANNELS {
+            return Err(FrameError::BadChannels);
+        }
 
         Ok((
             Self {
@@ -259,5 +277,49 @@ mod tests {
         let (decoded, _) = AudioFrameHeader::decode(&datagram).unwrap();
         assert!(decoded.is_silence());
         assert!(decoded.is_muted());
+    }
+
+    #[test]
+    fn codec_desconhecido_e_rejeitado() {
+        // Codec 2..=255 já caiu em PCM em silêncio, o que entrega bytes
+        // estrangeiros como áudio válido em vez de descartar o datagrama.
+        for codec in [2_u8, 7, 255] {
+            let mut datagram = AudioFrameHeader::new(1, 0, 2, AudioCodec::Pcm16)
+                .encode()
+                .to_vec();
+            datagram.extend_from_slice(&[0, 0]);
+            datagram[15] = codec;
+            assert_eq!(
+                AudioFrameHeader::decode(&datagram),
+                Err(FrameError::BadCodec),
+                "codec {codec} deveria ser rejeitado"
+            );
+        }
+    }
+
+    #[test]
+    fn channels_diferente_de_um_e_rejeitado() {
+        let mut datagram = AudioFrameHeader::new(1, 0, 2, AudioCodec::Pcm16)
+            .encode()
+            .to_vec();
+        datagram.extend_from_slice(&[0, 0]);
+        datagram[14] = 2;
+        assert_eq!(
+            AudioFrameHeader::decode(&datagram),
+            Err(FrameError::BadChannels)
+        );
+    }
+
+    #[test]
+    fn codec_opus_preservado_no_roundtrip() {
+        let header = AudioFrameHeader::new(9, 4_321, 34, AudioCodec::Opus);
+        let mut datagram = header.encode().to_vec();
+        datagram.extend_from_slice(&[0_u8; 34]);
+
+        let (decoded, payload) = AudioFrameHeader::decode(&datagram).unwrap();
+        assert_eq!(decoded, header);
+        assert_eq!(decoded.codec, AudioCodec::Opus);
+        assert_eq!(payload.len(), 34);
+        assert_eq!(datagram[15], AudioCodec::Opus as u8);
     }
 }
