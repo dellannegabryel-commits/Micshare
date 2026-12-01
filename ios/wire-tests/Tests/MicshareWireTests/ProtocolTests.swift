@@ -32,11 +32,30 @@ import Testing
 
     @Test func helloJSONUsesServerFieldNames() throws {
         let json = ControlMessage.hello(version: 1, token: "", sampleRate: 48_000, channels: 1,
-                                        codec: "pcm16", frameMs: 10).json()
+                                        codec: "pcm16", frameMs: 10, codecs: ["pcm16"]).json()
         let object = try #require(try JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])
         #expect(object["t"] as? String == "hello")
         #expect(object["sampleRate"] as? Int == 48_000)
         #expect(object["frameMs"] as? Int == 10)
+        #expect(object["codecs"] as? [String] == ["pcm16"])
+    }
+
+    @Test func helloDeclaraCodecsProvados() throws {
+        // A lista vazia é o caminho do cliente antigo: sem prova, sem Opus.
+        let json = ControlMessage.hello(version: 1, token: "", sampleRate: 48_000, channels: 1,
+                                        codec: "opus", frameMs: 10, codecs: ["pcm16", "opus"]).json()
+        let object = try #require(try JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])
+        #expect(object["codecs"] as? [String] == ["pcm16", "opus"])
+    }
+
+    @Test func codecMessageRoundtrip() throws {
+        let parsed = ControlMessage.parse(#"{"t":"codec","codec":"pcm16"}"#)
+        if case let .codec(codec)? = parsed {
+            #expect(codec == "pcm16")
+        } else {
+            #expect(Bool(false), "esperava .codec, veio \(String(describing: parsed))")
+        }
+        #expect(ControlMessage.codec("pcm16").json().contains("\"t\":\"codec\""))
     }
 
     @Test func welcomeRoundtrip() throws {

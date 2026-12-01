@@ -74,7 +74,11 @@ final class SessionController: ObservableObject {
             session.connect(host: server.host, port: server.ctrlPort)
             session.send(.hello(version: MicshareProtocol.version, token: server.code,
                                 sampleRate: MicshareProtocol.sampleRate, channels: MicshareProtocol.channels,
-                                codec: MicshareProtocol.codecPCM16, frameMs: UInt16(MicshareProtocol.frameMs)))
+                                codec: MicshareProtocol.codecPCM16, frameMs: UInt16(MicshareProtocol.frameMs),
+                                // Só PCM é comprovado neste build até o probe de
+                                // Opus rodar em aparelho — nada de prometer o
+                                // que o PC não vai conseguir decodificar.
+                                codecs: [MicshareProtocol.codecPCM16]))
         } catch {
             self.error = "falha ao conectar em \(server.host): \(error.localizedDescription)"
             phase = .idle
