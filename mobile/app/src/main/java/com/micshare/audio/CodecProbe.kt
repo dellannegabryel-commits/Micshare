@@ -1,5 +1,6 @@
 package com.micshare.audio
 
+import android.util.Log
 import com.micshare.protocol.Protocol
 
 /**
@@ -111,16 +112,29 @@ class CodecProbe {
             framesExpected = CodecProbeJudge.FRAMES,
             dentroDoBudget = budgetOk,
         )
-        // A versão do libopus entra na mensagem: é ela que diferencia "este
-        // build tem a biblioteca X" de "o aparelho é ruim".
-        return when (proof) {
-            is CodecProof.Proven -> CodecProof.Proven("libopus $version, ${proof.detail}")
-            is CodecProof.NotProven -> proof
+        // A versão do libopus vai no detalhe: é ela que distingue "este build tem
+        // a biblioteca X" de "o aparelho é ruim". O `judge` já prefixa "libopus",
+        // então injetamos a versão ali em vez de concatenar e duplicar a palavra.
+        // `opus_get_version_string()` já devolve "libopus 1.6.1" — o `judge`
+        // prefixa a palavra, então aqui só injetamos a versão dela.
+        val final = when (proof) {
+            is CodecProof.Proven -> CodecProof.Proven(proof.detail.replaceFirst("libopus", version))
+            is CodecProof.NotProven -> CodecProof.NotProven("${proof.reason} ($version)")
         }
+        // O gate do roadmap é "a linha de log do probe aparece, e o seletor bate
+        // com ela" — sem log não há como auditar um aparelho remoto.
+        when (final) {
+            is CodecProof.Proven -> Log.i(TAG, "opus provado: ${final.detail}")
+            is CodecProof.NotProven -> Log.i(TAG, "opus indisponível: ${final.reason}")
+        }
+        return final
     }
 
     private companion object {
         /** 1,5 s em nanossegundos. */
         const val BUDGET_NS = 1_500_000_000L
+
+        /** Marca do logcat usada no checklist de hardware. */
+        const val TAG = "MicshareCodec"
     }
 }
