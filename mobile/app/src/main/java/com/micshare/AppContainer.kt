@@ -23,4 +23,10 @@ class AppContainer(context: Context) {
 
     /** Escuta do beacon de descoberta. */
     val beaconListener = BeaconListener(appContext)
+
+    /**
+     * Probe do codec Opus (roda uma vez por processo, com cache no DataStore).
+     * É ele que decide se Opus aparece no seletor — nunca a presença da API.
+     */
+    val codecProbe = com.micshare.audio.CodecProbe()
 }

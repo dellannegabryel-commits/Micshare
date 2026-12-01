@@ -12,6 +12,7 @@ Cada fase termina em um **gate**: um critério verificável, não uma opinião. 
 | **5 — PC UI (Tauri)** | UI nativa Rust + Tauri 2, MSI/NSIS installer, config persistida, logs, stats em tempo real | build gera instalador assinado; UI controla servidor; stats atualizam a 1 Hz; persiste device/porta | ✅ concluída |
 | **6 — Voice Quality** | AEC/NS via `audiofx`, seletor de microfone mobile, PLC com fade, latência instrumentada | AEC/NS ativos na fonte MIC; mic selector funciona; PLC sem clique em 20% e 50% de perda; latência de rede visível no PC e no celular | ✅ concluída (v0.5.0) |
 | **7 — Polimento** | Ícone de bandeja, auto-start, QR code, TLS/DTLS se requisito, assinatura de código | tray icon com mute; auto-start Windows; QR fallback; release assinado | ⏳ planejado |
+| **8 — Codec Opus** | libopus 1.6.1 no Android (NDK/JNI), crate `opus` no PC, `kAudioFormatOpus` no iOS; negociação com `welcome.codec` vinculante; seletor governado por probe de encode/decode | probe aprovado no aparelho (Opus aparece **só** onde codifica 10 ms mono de verdade); PCM nunca regride; compatibilidade tripla (APK velho↔PC novo, APK novo↔PC velho, novo↔novo) sem black hole; **média < 150 ms e p95 < 180 ms** iguais ou melhores que PCM nos cenários A1-A4; banda ~38 kbit/s vs 784 kbit/s medidos; `lossy_client --codec opus --drop-pct 20` sem clique e com `wrongCodec = decodeErrors = 0` | 🟡 código pronto (v0.6.0), gate de hardware em aberto |
 
 Total até MVP utilizável (fim da Fase 4): **~6 semanas** (concluído).
 Fase 5 (Tauri UI) concluída como parte do MVP estendido.

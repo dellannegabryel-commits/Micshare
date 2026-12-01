@@ -62,6 +62,12 @@ class AudioCaptureService : Service() {
     /** AGC ligado pelo usuário (padrão: desligado — o app tem slider de volume). */
     private var agcEnabled: Boolean = false
 
+    /** Codec concedido pelo PC no `welcome` (vinculante). */
+    private var requestedCodec: String = Protocol.CODEC_PCM16
+
+    /** Chamado quando o app cai para PCM no meio da stream (o VM avisa o PC). */
+    var onCodecFallback: ((String) -> Unit)? = null
+
     /** Binder que expõe o estado e o controle de mute do serviço. */
     inner class LocalBinder : Binder() {
         /** Estado atual do streaming. */
@@ -71,6 +77,16 @@ class AudioCaptureService : Service() {
         fun setMuted(muted: Boolean) {
             _status.update { it.copy(muted = muted) }
         }
+
+        /**
+         * Ouvinte do downgrade de codec em runtime (encoder abriu e falhou no
+         * meio da stream). O ViewModel usa para avisar o PC via `codec`.
+         */
+        var onCodecFallback: ((String) -> Unit)?
+            get() = this@AudioCaptureService.onCodecFallback
+            set(value) {
+                this@AudioCaptureService.onCodecFallback = value
+            }
     }
 
     private val binder = LocalBinder()
@@ -94,6 +110,7 @@ class AudioCaptureService : Service() {
         audioSource = intent?.getIntExtra(EXTRA_AUDIO_SOURCE, audioSource) ?: audioSource
         micDeviceId = intent?.getIntExtra(EXTRA_MIC_DEVICE_ID, micDeviceId) ?: micDeviceId
         agcEnabled = intent?.getBooleanExtra(EXTRA_AGC, agcEnabled) ?: agcEnabled
+        requestedCodec = intent?.getStringExtra(EXTRA_CODEC) ?: requestedCodec
 
         val host = intent?.getStringExtra(EXTRA_HOST) ?: targetHost
         val port = intent?.getIntExtra(EXTRA_AUDIO_PORT, targetPort) ?: targetPort
@@ -134,7 +151,24 @@ class AudioCaptureService : Service() {
             var bytesSincePublish = 0L
             var windowStart = SystemClock.elapsedRealtime()
 
+            // Codec em uso. O `welcome` do PC é vinculante; se o encoder falhar
+            // no meio da stream, caímos para PCM **no mesmo frame** (a PCM do
+            // capturador já existe) — sem buraco de `seq` e sem silêncio.
+            var codec = requestedCodec
+            var encoder: OpusEncoder? = null
+
             try {
+                if (codec == Protocol.CODEC_OPUS) {
+                    val candidate = OpusEncoder()
+                    encoder = if (candidate.open()) candidate else null
+                    if (encoder == null) {
+                        codec = Protocol.CODEC_PCM16
+                        _status.update { it.copy(codec = codec, codecFallback = true) }
+                        onCodecFallback?.invoke(Protocol.CODEC_PCM16)
+                    }
+                }
+                _status.update { it.copy(codec = codec) }
+
                 AudioCapture(
                     context = applicationContext,
                     source = audioSource,
@@ -142,12 +176,36 @@ class AudioCaptureService : Service() {
                     includeAgc = agcEnabled,
                 ).frames().collect { frame ->
                     val flags = if (_status.value.muted) AudioFrame.FLAG_MUTED else 0
-                    val datagram = AudioFrame.encode(
-                        seq = (sequence++ and 0xFFFFFFFFL).toInt(),
-                        captureTsMs = frame.captureTsMs,
-                        flags = flags,
-                        pcm = frame.pcm,
-                    )
+                    val seq = (sequence++ and 0xFFFFFFFFL).toInt()
+                    // `val` local: `encoder` é var capturado pela closure e o
+                    // Kotlin não faz smart cast dele.
+                    val active = encoder
+                    val opus = active?.encode(frame.pcm)
+                    val datagram = if (opus != null && OpusPacket.isTenMsMono(opus)) {
+                        AudioFrame.encodePayload(
+                            seq = seq,
+                            captureTsMs = frame.captureTsMs,
+                            flags = flags,
+                            codec = AudioFrame.CODEC_OPUS,
+                            payload = opus,
+                        )
+                    } else {
+                        if (active != null) {
+                            // Encoder abriu mas falhou no frame: PCM daqui para
+                            // a frente, e o PC é avisado.
+                            active.close()
+                            encoder = null
+                            codec = Protocol.CODEC_PCM16
+                            _status.update { it.copy(codec = codec, codecFallback = true) }
+                            onCodecFallback?.invoke(codec)
+                        }
+                        AudioFrame.encode(
+                            seq = seq,
+                            captureTsMs = frame.captureTsMs,
+                            flags = flags,
+                            pcm = frame.pcm,
+                        )
+                    }
                     sender.send(datagram)
                     framesSincePublish++
                     bytesSincePublish += datagram.size
@@ -172,6 +230,9 @@ class AudioCaptureService : Service() {
             } catch (error: Exception) {
                 _status.update { it.copy(error = error.message ?: error::class.simpleName) }
             } finally {
+                // O handle nativo tem de voltar junto da stream: deixar o
+                // encoder vivo em restart de sessão acumula memória nativa.
+                encoder?.close()
                 sender.close()
                 _status.update { it.copy(active = false) }
             }
@@ -278,5 +339,8 @@ class AudioCaptureService : Service() {
 
         /** Extra que liga o AGC (padrão: desligado). */
         const val EXTRA_AGC = "com.micshare.audio.AGC"
+
+        /** Extra com o codec concedido pelo PC no `welcome`. */
+        const val EXTRA_CODEC = "com.micshare.audio.CODEC"
     }
 }

@@ -3,6 +3,8 @@ export interface ServerConfig {
   ctrlPort: number;
   deviceSubstring: string | null;
   name: string | null;
+  /** Codec preferido nas sessões novas: `pcm16` (padrão) ou `opus`. */
+  codec: 'pcm16' | 'opus';
 }
 
 export interface ServerStats {
@@ -21,6 +23,14 @@ export interface ServerStats {
   latencyMs: number;
   /** Latência de rede p95, em ms. */
   latencyP95Ms: number;
+  /** Codecs que o PC pode oferecer (PCM sempre; Opus só se comprovado). */
+  codecAllowed: string[];
+  /** Codec que o operador permite nas sessões novas. */
+  codecConfigured: string;
+  /** Motivo do autoteste: versão do libopus quando passou, erro quando não. */
+  codecReason: string;
+  /** Codecs em vigor nas sessões conectadas agora. */
+  codecSessions: string[];
 }
 
 export interface JitterMetrics {
@@ -37,6 +47,14 @@ export interface JitterMetrics {
   receivedFps: number;
   /** Datagramas descartados por virem de um IP sem sessão de controle. */
   rejected: number;
+  /** Datagramas descartados por header inválido ou codec não aceito. */
+  malformed: number;
+  /** Frames com codec diferente do negociado na sessão. */
+  wrongCodec: number;
+  /** Pacotes recusados pelo decoder Opus. */
+  decodeErrors: number;
+  /** Frames aceitos dentro da janela de troca de codec. */
+  codecTransitions: number;
 }
 
 export interface AudioDevice {

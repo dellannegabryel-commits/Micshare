@@ -30,6 +30,13 @@ final class SessionController: ObservableObject {
     @Published private(set) var server: DiscoveredServer?
     @Published private(set) var sessionId: String?
     @Published private(set) var codec: String?
+    /// Codec escolhido pelo usuário (a preferência; o efetivo vem do `welcome`).
+    @Published private(set) var codecChoice: String = MicshareProtocol.codecPCM16
+    /// Prova do encoder neste aparelho — limita o seletor.
+    @Published private(set) var codecProof: CodecProof = .notProven(reason: "probe não rodou")
+
+    var codecOptions: [String] { CodecPlanner.availableCodecs(codecProof) }
+    var codecUnavailableReason: String? { CodecPlanner.unavailableReason(codecProof) }
     @Published private(set) var muted = false
     @Published private(set) var volume: Float = 1
     @Published private(set) var stats = Stats()
@@ -41,6 +48,9 @@ final class SessionController: ObservableObject {
 
     private var control: ControlSession?
     private var capture: AudioCapture?
+
+    /// Porta UDP informada pelo `welcome` (usada na re-negociação a quente).
+    private var audioPort = UInt16(MicshareProtocol.audioPort)
     private var pingTimer: DispatchSourceTimer?
     private var pingId: UInt32 = 0
     private var offsetMs: Double?
@@ -50,6 +60,17 @@ final class SessionController: ObservableObject {
 
     init() {
         discovery.start()
+        // O probe custa ~1,5 s de CPU: fora da main thread, e o seletor se
+        // atualiza quando ele termina (Opus some se ele reprovar).
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let proof = CodecProbe.run()
+            DispatchQueue.main.async { self?.codecProof = proof }
+        }
+    }
+
+    /// Escolhe o codec; `planFor` filtra pela prova do probe.
+    func setCodec(_ codec: String) {
+        codecChoice = CodecPlanner.planFor(requested: codec, proof: codecProof)
     }
 
     func clearError() { error = nil }
@@ -74,7 +95,10 @@ final class SessionController: ObservableObject {
             session.connect(host: server.host, port: server.ctrlPort)
             session.send(.hello(version: MicshareProtocol.version, token: server.code,
                                 sampleRate: MicshareProtocol.sampleRate, channels: MicshareProtocol.channels,
-                                codec: MicshareProtocol.codecPCM16, frameMs: UInt16(MicshareProtocol.frameMs)))
+                                codec: CodecPlanner.planFor(requested: codecChoice, proof: codecProof),
+                                frameMs: UInt16(MicshareProtocol.frameMs),
+                                // Só o que o probe comprovou neste aparelho.
+                                codecs: CodecPlanner.helloCodecs(codecProof)))
         } catch {
             self.error = "falha ao conectar em \(server.host): \(error.localizedDescription)"
             phase = .idle
@@ -108,11 +132,23 @@ final class SessionController: ObservableObject {
             phase = .connected
             discovery.stop()
             startPingLoop()
-            startStreaming(port: audioPort)
+            // `welcome.codec` é vinculante: o celular codifica o que o PC
+            // concedeu, não o que o usuário pediu. É isso que impede o buraco
+            // negro com um PC sem decoder Opus.
+            startStreaming(port: audioPort, codec: negotiated)
 
         case let .stats(lossPct, bufferMs, seqGaps, reconnects, latencyMs, latencyP95Ms):
             stats = Stats(lossPct: lossPct, bufferMs: bufferMs, seqGaps: seqGaps,
                           reconnects: reconnects, latencyMs: latencyMs, latencyP95Ms: latencyP95Ms)
+
+        // Re-negociação em quente: o PC trocou o codec (ou aceitou nosso
+        // downgrade). Reinicia o streaming com o novo, sem derrubar a sessão.
+        case let .codec(novo):
+            codec = novo
+            if phase == .streaming {
+                stopStreaming()
+                startStreaming(port: audioPort, codec: novo)
+            }
 
         case let .pong(_, t0, t1):
             let now = phoneClockMs()
@@ -153,16 +189,26 @@ final class SessionController: ObservableObject {
         control?.send(.volume(clamped))
     }
 
-    private func startStreaming(port: UInt16) {
+    private func startStreaming(port: UInt16, codec: String) {
         guard let host = server?.host else { return }
+        audioPort = port
         let capture = AudioCapture { [weak self] _ in
             Task { @MainActor in self?.frameCount += 1 }
+        }
+        // O encoder caiu no meio da stream: o PC precisa parar de esperar Opus.
+        capture.onCodecFallback = { [weak self] novo in
+            Task { @MainActor in
+                guard let self else { return }
+                self.codec = novo
+                self.control?.send(.codec(novo))
+            }
         }
         self.capture = capture
         capture.setMuted(muted)
         do {
             if awaitMicrophonePermission() {
-                try capture.start(host: host, port: port)
+                try capture.start(host: host, port: port, codec: codec)
+                self.codec = captureCodecInUse(capture, pedido: codec)
                 phase = .streaming
                 startFpsLoop()
             } else {
@@ -172,6 +218,14 @@ final class SessionController: ObservableObject {
         } catch {
             self.error = "falha no áudio: \(error.localizedDescription)"
         }
+    }
+
+    /// Codec que de fato está no ar: se o `start` não conseguiu abrir o encoder,
+    /// é PCM — mostrar o valor pedido seria mentir na UI.
+    private func captureCodecInUse(_ capture: AudioCapture, pedido: String) -> String {
+        pedido == MicshareProtocol.codecOpus && !capture.isUsingOpus
+            ? MicshareProtocol.codecPCM16
+            : pedido
     }
 
     private func stopStreaming() {

@@ -1,8 +1,9 @@
-//! Simulador de rede ruim: envia frames PCM como o celular, com perda e jitter.
+//! Simulador de rede ruim: envia frames como o celular, com perda e jitter.
 //!
 //! Uso:
 //! ```text
 //! cargo run --example lossy_client -- --host 127.0.0.1 --drop-pct 20 --count 200
+//! cargo run --example lossy_client -- --codec opus --drop-pct 20 --jitter-ms 30
 //! ```
 //!
 //! Substitui o `MICSHARE_DROP_PCT` que o `docs/arquitetura.md` §13 promete e que
@@ -12,7 +13,11 @@
 use std::net::ToSocketAddrs;
 use std::time::{Duration, Instant};
 
-use micshare_pc_ui_lib::audio::{FRAME_MS, FRAME_SAMPLES, SAMPLE_RATE, build_frame};
+use micshare_pc_ui_lib::audio::{
+    FRAME_MS, FRAME_SAMPLES, SAMPLE_RATE, build_frame, build_frame_codec,
+};
+use micshare_pc_ui_lib::protocol::AudioCodec;
+use opus::{Application, Channels, Encoder as OpusEncoder};
 
 /// Frequência do bipe (Hz).
 const TONE_HZ: f64 = 1_000.0;
@@ -76,6 +81,8 @@ struct Args {
     jitter_ms: u32,
     count: u32,
     seed: u32,
+    /// `pcm16` (padrão) ou `opus` — o mesmo `codec` que o `welcome` devolve.
+    codec: String,
 }
 
 impl Default for Args {
@@ -87,6 +94,7 @@ impl Default for Args {
             jitter_ms: 0,
             count: 200,
             seed: 0x5eed,
+            codec: "pcm16".to_owned(),
         }
     }
 }
@@ -121,10 +129,16 @@ fn parse_args() -> Result<Args, String> {
             "--seed" => {
                 args.seed = value()?.parse().map_err(|_| "seed inválido".to_owned())?;
             }
+            "--codec" => {
+                args.codec = value()?;
+                if args.codec != "pcm16" && args.codec != "opus" {
+                    return Err(format!("codec desconhecido: {}", args.codec));
+                }
+            }
             "--help" | "-h" => {
                 println!(
                     "uso: lossy_client [--host H] [--port P] [--drop-pct N] \
-                     [--jitter-ms N] [--count N] [--seed N]"
+                     [--jitter-ms N] [--count N] [--seed N] [--codec pcm16|opus]"
                 );
                 std::process::exit(0);
             }
@@ -155,6 +169,26 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let start = Instant::now();
     let mut sent = 0_u32;
     let mut dropped = 0_u32;
+    let mut bytes = 0_u64;
+
+    // `--codec opus` troca só o payload: um pacote de 10 ms por datagrama, como
+    // o celular faz. Com PCM o caminho é idêntico ao de antes.
+    let mut encoder = match args.codec.as_str() {
+        "opus" => {
+            let mut opus = OpusEncoder::new(SAMPLE_RATE, Channels::Mono, Application::Voip)
+                .map_err(|err| format!("encoder opus: {err}"))?;
+            // Mesmos parâmetros do protocolo: 24 kbit/s, complexidade 5, mono.
+            opus.set_bitrate(opus::Bitrate::Bits(24_000))
+                .map_err(|err| format!("bitrate: {err}"))?;
+            opus.set_complexity(5)
+                .map_err(|err| format!("complexidade: {err}"))?;
+            opus.set_force_channels(Some(Channels::Mono))
+                .map_err(|err| format!("mono: {err}"))?;
+            Some(opus)
+        }
+        _ => None,
+    };
+    let mut packet = [0_u8; 1276];
 
     for index in 0..args.count {
         // Prazo do frame: ritmo nominal + atraso da rede.
@@ -177,15 +211,26 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
             continue;
         }
 
-        let datagram = build_frame(index, capture_ts, &pcm);
+        let datagram = match &mut encoder {
+            Some(opus) => {
+                let escritos = opus
+                    .encode(&pcm, &mut packet)
+                    .map_err(|err| format!("encode opus: {err}"))?;
+                build_frame_codec(index, capture_ts, AudioCodec::Opus, &packet[..escritos])
+            }
+            None => build_frame(index, capture_ts, &pcm),
+        };
+        bytes += datagram.len() as u64;
         socket.send_to(&datagram, target).await?;
         sent += 1;
     }
 
     let elapsed = start.elapsed();
     println!(
-        "enviados {sent} frames, descartados {dropped}, em {:.2}s",
-        elapsed.as_secs_f64()
+        "enviados {sent} frames ({}), descartados {dropped}, em {:.2}s — {:.1} kbit/s",
+        args.codec,
+        elapsed.as_secs_f64(),
+        bytes as f64 * 8.0 / elapsed.as_secs_f64() / 1_000.0
     );
     Ok(())
 }

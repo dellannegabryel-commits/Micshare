@@ -38,6 +38,16 @@ pub struct JitterMetrics {
     pub received_fps: f32,
     /// Datagramas descartados por virem de um IP sem sessão de controle.
     pub rejected: u64,
+    /// Datagramas descartados por header inválido (magic, versão, tamanho,
+    /// canais ou codec fora de `{0, 1}`).
+    pub malformed: u64,
+    /// Frames com codec diferente do negociado na sessão (fora da janela de
+    /// transição).
+    pub wrong_codec: u64,
+    /// Pacotes que o decoder recusou (corrompidos ou com duração errada).
+    pub decode_errors: u64,
+    /// Frames aceitos dentro da janela de troca de codec.
+    pub codec_transitions: u64,
     /// Callbacks de saída que não conseguiram lock do jitter buffer (silêncio).
     pub sink_lock_failures: u64,
 }
@@ -611,6 +621,26 @@ impl JitterBuffer {
     /// Conta um datagrama descartado na origem (IP sem sessão de controle).
     pub fn note_rejected(&mut self) {
         self.metrics.rejected += 1;
+    }
+
+    /// Conta um datagrama descartado por header inválido ou codec não aceito.
+    pub fn note_malformed(&mut self) {
+        self.metrics.malformed += 1;
+    }
+
+    /// Conta um frame cujo codec não é o negociado para a sessão.
+    pub fn note_wrong_codec(&mut self) {
+        self.metrics.wrong_codec += 1;
+    }
+
+    /// Conta um pacote rejeitado pelo decoder.
+    pub fn note_decode_error(&mut self) {
+        self.metrics.decode_errors += 1;
+    }
+
+    /// Conta um frame aceito durante a janela de troca de codec.
+    pub fn note_codec_transition(&mut self) {
+        self.metrics.codec_transitions += 1;
     }
 
     /// Conta um callback de saída que não obteve o lock (silêncio emitido).

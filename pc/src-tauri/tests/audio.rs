@@ -4,9 +4,10 @@ use std::net::{IpAddr, Ipv4Addr};
 use std::sync::{Arc, Mutex};
 
 use micshare_pc_ui_lib::audio::{
-    AllowedSources, CHANNELS, FRAME_MS, FRAME_SAMPLES, JitterBuffer, RemoteGain, VOLUME_UNITY,
-    build_frame, receive_frames,
+    AllowedSources, CHANNELS, FRAME_MS, FRAME_SAMPLES, JitterBuffer, RemoteGain, SessionCodecs,
+    VOLUME_UNITY, build_frame, build_frame_codec, receive_frames,
 };
+use micshare_pc_ui_lib::protocol::AudioCodec;
 use tokio::net::UdpSocket;
 
 fn buffer() -> Arc<Mutex<JitterBuffer>> {
@@ -23,6 +24,16 @@ fn allow_localhost() -> Arc<AllowedSources> {
     let allowed = Arc::new(AllowedSources::default());
     allowed.allow(IpAddr::V4(Ipv4Addr::LOCALHOST));
     allowed
+}
+
+/// Célula de codec com uma sessão PCM liberada para o loopback.
+///
+/// A allowlist e a célula andam juntas no servidor: no ingest, um IP sem
+/// entrada na célula é um frame descartado, não um frame decodificado às cegas.
+fn codecs() -> Arc<SessionCodecs> {
+    let codecs = Arc::new(SessionCodecs::default());
+    codecs.allow(IpAddr::V4(Ipv4Addr::LOCALHOST), AudioCodec::Pcm16);
+    codecs
 }
 
 /// Regressão do bug "portInUse no restart": abortar a task não libera o socket
@@ -65,6 +76,7 @@ async fn frame_udp_chega_ao_jitter_buffer() {
         None,
         allow_localhost(),
         None,
+        codecs(),
     ));
 
     let sender = UdpSocket::bind(("127.0.0.1", 0)).await.unwrap();
@@ -98,6 +110,7 @@ async fn datagrama_invalido_e_descartado() {
         None,
         allow_localhost(),
         None,
+        codecs(),
     ));
 
     let sender = UdpSocket::bind(("127.0.0.1", 0)).await.unwrap();
@@ -114,6 +127,152 @@ async fn datagrama_invalido_e_descartado() {
 }
 
 #[tokio::test]
+async fn frame_de_codec_nao_negociado_e_descartado_e_contado() {
+    let socket = UdpSocket::bind(("127.0.0.1", 0)).await.unwrap();
+    let addr = socket.local_addr().unwrap();
+
+    let buffer = buffer();
+    let task = tokio::spawn(receive_frames(
+        socket,
+        Arc::clone(&buffer),
+        None,
+        allow_localhost(),
+        None,
+        codecs(),
+    ));
+
+    let sender = UdpSocket::bind(("127.0.0.1", 0)).await.unwrap();
+    // Pacote Opus válido numa sessão que negociou PCM: descartado e
+    // contabilizado, nunca preenchido com silêncio no jitter buffer.
+    let datagram = build_frame_codec(0, 1_000, AudioCodec::Opus, &opus_packet(&sine_pcm()));
+    sender.send_to(&datagram, addr).await.unwrap();
+
+    tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+
+    let metrics = buffer.lock().unwrap().metrics();
+    assert_eq!(
+        metrics.received, 0,
+        "codec não negociado não pode entrar no buffer"
+    );
+    assert_eq!(
+        metrics.wrong_codec, 1,
+        "descarte tem de ser visível nas métricas"
+    );
+    assert_eq!(
+        metrics.malformed, 0,
+        "o frame é bem formado, só é outro codec"
+    );
+    task.abort();
+}
+
+#[tokio::test]
+async fn pacote_opus_decodificado_entra_no_jitter_buffer() {
+    let socket = UdpSocket::bind(("127.0.0.1", 0)).await.unwrap();
+    let addr = socket.local_addr().unwrap();
+
+    let buffer = buffer();
+    let cell = Arc::new(SessionCodecs::default());
+    cell.allow(IpAddr::V4(Ipv4Addr::LOCALHOST), AudioCodec::Opus);
+    let task = tokio::spawn(receive_frames(
+        socket,
+        Arc::clone(&buffer),
+        None,
+        allow_localhost(),
+        None,
+        Arc::clone(&cell),
+    ));
+
+    let sender = UdpSocket::bind(("127.0.0.1", 0)).await.unwrap();
+    let pacote = opus_packet(&sine_pcm());
+    assert!(
+        pacote.len() < 120,
+        "24 kbit/s a 10 ms dá ~30 B, veio {}",
+        pacote.len()
+    );
+    for seq in 0..3_u32 {
+        let datagram = build_frame_codec(seq, 1_000 + seq * 10, AudioCodec::Opus, &pacote);
+        sender.send_to(&datagram, addr).await.unwrap();
+    }
+
+    let mut recebido = 0;
+    for _ in 0..50 {
+        recebido = buffer.lock().unwrap().metrics().received;
+        if recebido >= 3 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    let metrics = buffer.lock().unwrap().metrics();
+    assert_eq!(recebido, 3, "os três pacotes deveriam decodificar");
+    assert_eq!(metrics.wrong_codec, 0);
+    assert_eq!(metrics.decode_errors, 0);
+
+    // Cada pacote entra como um frame de 10 ms cheio, igual ao PCM.
+    let mut saida = [0_i16; FRAME_SAMPLES];
+    let status = buffer.lock().unwrap().pop_into(&mut saida);
+    assert_eq!(status, micshare_pc_ui_lib::audio::PopStatus::Data);
+    assert!(
+        saida.iter().any(|sample| *sample != 0),
+        "decoder devolveu silêncio"
+    );
+    task.abort();
+}
+
+#[tokio::test]
+async fn pacote_opus_corrompido_nao_injeta_silencio() {
+    let socket = UdpSocket::bind(("127.0.0.1", 0)).await.unwrap();
+    let addr = socket.local_addr().unwrap();
+
+    let buffer = buffer();
+    let cell = Arc::new(SessionCodecs::default());
+    cell.allow(IpAddr::V4(Ipv4Addr::LOCALHOST), AudioCodec::Opus);
+    let task = tokio::spawn(receive_frames(
+        socket,
+        Arc::clone(&buffer),
+        None,
+        allow_localhost(),
+        None,
+        Arc::clone(&cell),
+    ));
+
+    let sender = UdpSocket::bind(("127.0.0.1", 0)).await.unwrap();
+    // Bytes que não são um pacote Opus de 10 ms.
+    let datagram = build_frame_codec(0, 1_000, AudioCodec::Opus, &[0xFF, 0xFE, 0x01, 0x7F]);
+    sender.send_to(&datagram, addr).await.unwrap();
+
+    tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+
+    let metrics = buffer.lock().unwrap().metrics();
+    assert_eq!(metrics.received, 0, "pacote inválido não entra no buffer");
+    assert_eq!(
+        metrics.decode_errors, 1,
+        "erro de decode tem de aparecer nas métricas"
+    );
+    task.abort();
+}
+
+/// Pacote Opus de 10 ms mono, codificado pelo mesmo libopus do ingest.
+fn opus_packet(pcm: &[i16]) -> Vec<u8> {
+    use opus::{Application, Channels, Encoder};
+
+    let mut encoder = Encoder::new(48_000, Channels::Mono, Application::Voip).unwrap();
+    let mut packet = vec![0_u8; 1276];
+    let written = encoder.encode(pcm, &mut packet).unwrap();
+    packet.truncate(written);
+    packet
+}
+
+/// Um frame de 10 ms de seno 1 kHz.
+fn sine_pcm() -> Vec<i16> {
+    (0..FRAME_SAMPLES)
+        .map(|index| {
+            let t = index as f64 / 48_000.0;
+            (4_000.0 * (std::f64::consts::TAU * 1_000.0 * t).sin()) as i16
+        })
+        .collect()
+}
+
+#[tokio::test]
 async fn canal_um_e_frame_por_frame() {
     let socket = UdpSocket::bind(("127.0.0.1", 0)).await.unwrap();
     let addr = socket.local_addr().unwrap();
@@ -125,6 +284,7 @@ async fn canal_um_e_frame_por_frame() {
         None,
         allow_localhost(),
         None,
+        codecs(),
     ));
 
     let sender = UdpSocket::bind(("127.0.0.1", 0)).await.unwrap();
@@ -168,6 +328,7 @@ async fn frame_de_ip_sem_sessao_e_descartado() {
         None,
         Arc::clone(&allowed),
         None,
+        codecs(),
     ));
 
     // 127.0.0.2 é loopback válido e diferente de 127.0.0.1.
@@ -236,6 +397,7 @@ async fn volume_do_celular_aplica_no_ingest() {
         Some(Arc::clone(&gain)),
         allow_localhost(),
         None,
+        codecs(),
     ));
 
     let sender = UdpSocket::bind(("127.0.0.1", 0)).await.unwrap();
@@ -286,6 +448,7 @@ async fn mute_do_celular_zera_o_ingest() {
         Some(Arc::clone(&gain)),
         allow_localhost(),
         None,
+        codecs(),
     ));
 
     let sender = UdpSocket::bind(("127.0.0.1", 0)).await.unwrap();

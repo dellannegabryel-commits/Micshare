@@ -76,7 +76,7 @@ struct ContentView: View {
 
     private var footer: some View {
         HStack {
-            Text("Micshare v0.5.1").font(.caption2).foregroundStyle(.secondary)
+            Text("Micshare v0.6.0").font(.caption2).foregroundStyle(.secondary)
             Spacer()
             Text("Latência alvo: < 150ms").font(.caption2).foregroundStyle(.secondary)
         }

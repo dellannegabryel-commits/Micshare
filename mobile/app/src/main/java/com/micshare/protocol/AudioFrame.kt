@@ -75,6 +75,42 @@ object AudioFrame {
     }
 
     /**
+     * Monta o datagrama com um payload já codificado (pacote Opus de 10 ms).
+     *
+     * Um datagrama carrega **um** pacote: o `seq` continua adiantando de 1 em 1
+     * frame de 10 ms, e o jitter buffer do PC não precisa saber o que é Opus.
+     */
+    fun encodePayload(
+        seq: Int,
+        captureTsMs: Long,
+        flags: Int = 0,
+        codec: Int,
+        payload: ByteArray,
+        payloadLen: Int = payload.size,
+    ): ByteArray {
+        require(payloadLen in 1..MAX_PAYLOAD_LEN) { "payload_len fora da faixa: $payloadLen" }
+        require(payload.size >= payloadLen) { "payload menor que payload_len" }
+
+        val header = ByteBuffer.allocate(HEADER_LEN)
+            .order(ByteOrder.BIG_ENDIAN)
+            .putShort(MAGIC.toShort())
+            .put(VERSION.toByte())
+            .put(flags.toByte())
+            .putInt(seq)
+            .putInt(captureTsMs.toInt())
+            .putShort(payloadLen.toShort())
+            .put(Protocol.CHANNELS.toByte())
+            .put(codec.toByte())
+            .array()
+
+        return if (payloadLen == payload.size) {
+            header + payload
+        } else {
+            header + payload.copyOf(payloadLen)
+        }
+    }
+
+    /**
      * Decodifica um datagrama recebido — usado nos testes de contrato.
      *
      * @throws IllegalArgumentException se o datagrama não for válido.
@@ -98,6 +134,10 @@ object AudioFrame {
 
         val channels = buffer.get().toInt()
         val codec = buffer.get().toInt()
+        // Mesma regra do `protocol/audio.rs` do PC: canal e codec fora do
+        // contrato são erro, não uma queda silenciosa para PCM.
+        require(channels == Protocol.CHANNELS) { "canais diferentes de 1: $channels" }
+        require(codec == CODEC_PCM16 || codec == CODEC_OPUS) { "codec não suportado: $codec" }
 
         return DecodedFrame(
             flags = flags,

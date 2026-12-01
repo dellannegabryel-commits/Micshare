@@ -27,6 +27,7 @@ pub fn run() {
             commands::set_mute,
             commands::set_volume,
             commands::set_active_sink,
+            commands::set_codec,
             commands::list_output_devices,
             commands::start_discovery,
             commands::stop_discovery,

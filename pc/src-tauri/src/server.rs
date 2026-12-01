@@ -51,6 +51,14 @@ pub struct ServerStats {
     pub latency_ms: f64,
     /// Latência de rede p95, em ms.
     pub latency_p95_ms: f64,
+    /// Codecs que a UI pode listar (PCM sempre; Opus só se comprovado).
+    pub codec_allowed: Vec<String>,
+    /// Codec que o operador permite nas sessões novas.
+    pub codec_configured: String,
+    /// Motivo do autoteste: versão do libopus quando passou, erro quando não.
+    pub codec_reason: String,
+    /// Codecs em vigor nas sessões vivas (para o painel mostrar a verdade).
+    pub codec_sessions: Vec<String>,
 }
 
 impl Default for ServerStats {
@@ -67,6 +75,10 @@ impl Default for ServerStats {
             reconnects: 0,
             latency_ms: 0.0,
             latency_p95_ms: 0.0,
+            codec_allowed: vec![crate::protocol::ctrl::CODEC_PCM16.to_owned()],
+            codec_configured: crate::protocol::ctrl::CODEC_PCM16.to_owned(),
+            codec_reason: String::new(),
+            codec_sessions: Vec::new(),
         }
     }
 }
@@ -111,6 +123,23 @@ impl Server {
 
         let mut tasks = Vec::new();
 
+        // Autoteste do libopus ANTES de aceitar sessões: um codec que não foi
+        // provado neste binário não pode ser concedido nem aparecer no seletor.
+        let probe = tokio::task::spawn_blocking(crate::audio::codec_self_test).await?;
+        let opus_comprovado = matches!(probe, crate::audio::CodecProbeState::Proven(_));
+        control.set_probe(probe).await;
+        if let Err(err) = control.set_codec(&config.codec).await {
+            eprintln!(
+                "[codec] config {} recusado ({err}); servidor fica em PCM",
+                config.codec
+            );
+        } else if config.codec != crate::protocol::ctrl::CODEC_PCM16 {
+            eprintln!(
+                "[codec] sessões novas preferem {} (libopus comprovado: {opus_comprovado})",
+                config.codec
+            );
+        }
+
         // Controles de reprodução do PC (mute/volume). Criados aqui para
         // sobreviverem a falhas do pipeline de áudio (sem dispositivo, os
         // comandos continuam funcionando e o estado permanece visível).
@@ -141,6 +170,7 @@ impl Server {
             control.remote_gain(),
             control.allowed_sources(),
             Some(Arc::clone(&latency)),
+            control.codec_cell(),
         )
         .await
         {
@@ -243,9 +273,12 @@ impl Server {
             None => (JitterMetrics::default(), 0.0, 0.0, String::new()),
         };
 
+        let sessions = self.control.sessions().await;
+        let (codec_allowed, codec_reason) = self.control.codec_status().await;
+
         ServerStats {
             running: true,
-            sessions: self.control.sessions().await.len() as u32,
+            sessions: sessions.len() as u32,
             jitter,
             fps,
             loss_pct,
@@ -255,7 +288,19 @@ impl Server {
             reconnects: self.control.reconnects(),
             latency_ms: self.latency.median_ms(),
             latency_p95_ms: self.latency.p95_ms(),
+            codec_allowed: codec_allowed.into_iter().map(str::to_owned).collect(),
+            codec_configured: self.control.configured_codec().await,
+            codec_reason,
+            codec_sessions: sessions.iter().map(|s| s.codec.clone()).collect(),
         }
+    }
+
+    /// Muda o codec permitido e re-negocia as sessões vivas.
+    pub async fn set_codec(&self, codec: &str) -> Result<(), DynError> {
+        self.control
+            .set_codec(codec)
+            .await
+            .map_err(|err| err.into())
     }
 
     /// Liga ou desliga o mute da reprodução no PC.

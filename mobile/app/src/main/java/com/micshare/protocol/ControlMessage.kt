@@ -25,7 +25,22 @@ sealed interface ControlMessage {
         val channels: Int,
         val codec: String,
         val frameMs: Int,
+        /**
+         * Codecs que o app **comprovou** saber enviar neste run (inclui sempre
+         * `pcm16`). Vazio = sem prova ⇒ o PC nunca concede Opus. Campo aditivo:
+         * um PC antigo ignora (sem `deny_unknown_fields` do lado dele).
+         */
+        val codecs: List<String> = emptyList(),
     ) : ControlMessage
+
+    /**
+     * Re-negociação de codec com a sessão rodando: o PC manda quando o operador
+     * troca o codec, o celular manda quando o encoder local falha e ele cai
+     * para PCM. Só trafega com pares que declararam [Hello.codecs].
+     */
+    @Serializable
+    @SerialName("codec")
+    data class Codec(val codec: String) : ControlMessage
 
     /** Resposta do servidor aceitando a sessão. */
     @Serializable
