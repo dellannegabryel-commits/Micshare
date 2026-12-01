@@ -37,7 +37,26 @@ struct SessionView: View {
                         .foregroundStyle(session.muted ? .red : .green)
                         .frame(width: 36, height: 36)
                         .background((session.muted ? Color.red : Color.green).opacity(0.14), in: RoundedRectangle(cornerRadius: 10))
-                    VStack(alignment: .leading) {
+                    VStack(alignment: .leading, spacing: 6) {
+                    Text("Codec").font(.subheadline.weight(.medium))
+                    Picker("Codec", selection: Binding(
+                        get: { session.codecChoice },
+                        set: { session.setCodec($0) }
+                    )) {
+                        // Só o que o probe comprovou: sem prova, Opus não existe
+                        // na lista — não é uma opção desabilitada.
+                        ForEach(session.codecOptions, id: \.self) { opcao in
+                            Text(CodecPlanner.label(opcao)).tag(opcao)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    if let motivo = session.codecUnavailableReason {
+                        Text("Opus indisponível: \(motivo)")
+                            .font(.caption2).foregroundStyle(.secondary)
+                    }
+                }
+
+                VStack(alignment: .leading) {
                         Text(session.muted ? "Microfone mutado" : "Microfone ativo")
                             .font(.subheadline.weight(.medium))
                         Text(session.muted ? "Frames enviados com a flag de mute" : "Transmitindo áudio para o PC")

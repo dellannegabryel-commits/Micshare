@@ -6,6 +6,7 @@
 //! - **Jitter buffer**: reordena, conta perda e preenche lacunas com silêncio.
 //! - **cpal**: reproduz no dispositivo de saída do PC.
 
+pub mod codec;
 pub mod jitter;
 pub mod latency;
 pub mod resample;
@@ -24,7 +25,11 @@ use tokio::task::JoinHandle;
 
 use crate::protocol::{AudioCodec, AudioFrameHeader, BIND_ADDR, HEADER_LEN};
 
-pub use jitter::{JitterBuffer, JitterMetrics};
+pub use codec::{
+    CODEC_TRANSITION_FRAMES, CodecProbeState, DECODE_ERROR_LIMIT, SessionCodecs, WRONG_CODEC_LIMIT,
+    codec_from_str, codec_to_str, self_test as codec_self_test,
+};
+pub use jitter::{JitterBuffer, JitterMetrics, PopStatus};
 pub use latency::{ClockOffset, LatencyTracker};
 pub use sink::OutputDevice;
 
@@ -33,8 +38,8 @@ type DynError = Box<dyn std::error::Error + Send + Sync>;
 /// Taxa de amostragem do pipeline de áudio.
 pub const SAMPLE_RATE: u32 = 48_000;
 
-/// Canais do pipeline de áudio (mono).
-pub const CHANNELS: u8 = 1;
+/// Canais do pipeline de áudio (mono) — mesma fonte do wire format.
+pub const CHANNELS: u8 = crate::protocol::audio::CHANNELS;
 
 /// Duração do frame de áudio em ms (10 ms = 480 amostras a 48 kHz).
 pub const FRAME_MS: u16 = 10;
@@ -293,6 +298,7 @@ impl AudioPipeline {
         remote_gain: Arc<RemoteGain>,
         allowed: Arc<AllowedSources>,
         latency: Option<Arc<LatencyTracker>>,
+        codecs: Arc<SessionCodecs>,
     ) -> Result<Self, DynError> {
         let socket = UdpSocket::bind((BIND_ADDR, config.port)).await?;
 
@@ -320,6 +326,7 @@ impl AudioPipeline {
             Some(Arc::clone(&remote_gain)),
             Arc::clone(&allowed),
             latency,
+            Arc::clone(&codecs),
         ));
 
         Ok(Self {
@@ -509,7 +516,8 @@ impl Drop for AudioPipeline {
     }
 }
 
-/// Recebe frames UDP, valida o header e alimenta o jitter buffer.
+/// Recebe frames UDP, valida o header, decodifica o codec da sessão e alimenta
+/// o jitter buffer.
 ///
 /// Fica em loop até o socket ser fechado ou a task ser abortada.
 ///
@@ -518,22 +526,32 @@ impl Drop for AudioPipeline {
 ///
 /// `latency` mede a latência de rede (capture → chegada): sem offset
 /// publicado pelo celular a medição é ignorada.
+///
+/// `codecs` diz qual codec cada IP negociou no `welcome`. Frame com codec que
+/// a sessão não negociou é descartado e contabilizado — nunca preenchido com
+/// silêncio, que é o buraco negro que fez a negociação ser removida na v0.5.
 pub async fn receive_frames(
     socket: UdpSocket,
     buffer: Arc<Mutex<JitterBuffer>>,
     remote_gain: Option<Arc<RemoteGain>>,
     allowed: Arc<AllowedSources>,
     latency: Option<Arc<LatencyTracker>>,
+    codecs: Arc<SessionCodecs>,
 ) {
     let mut datagram =
         vec![0_u8; HEADER_LEN + usize::from(crate::protocol::audio::MAX_PAYLOAD_LEN)];
+    // Um decoder por IP: o Opus é preditivo e o estado de uma sessão não pode
+    // vazar para outra. `None` até o primeiro frame Opus chegar.
+    let mut sessions: HashMap<IpAddr, SessionDecoder> = HashMap::new();
+    let mut scratch = [0_i16; FRAME_SAMPLES];
 
     loop {
         let Ok((len, peer)) = socket.recv_from(&mut datagram).await else {
             break;
         };
+        let ip = peer.ip();
 
-        if !allowed.contains(peer.ip()) {
+        if !allowed.contains(ip) {
             if let Ok(mut guard) = buffer.lock() {
                 guard.note_rejected();
             }
@@ -541,11 +559,67 @@ pub async fn receive_frames(
         }
 
         let Ok((header, payload)) = AudioFrameHeader::decode(&datagram[..len]) else {
+            if let Ok(mut guard) = buffer.lock() {
+                guard.note_malformed();
+            }
+            sessions.remove(&ip);
             continue;
         };
 
-        if header.codec != AudioCodec::Pcm16 || header.channels != CHANNELS {
+        // Codec concedido a esta sessão. Sem entrada não há sessão de controle
+        // (o `allow` da lista e o da célula andam juntos), então é descartado.
+        let Some((negotiated, generation)) = codecs.codec_for(ip) else {
+            if let Ok(mut guard) = buffer.lock() {
+                guard.note_malformed();
+            }
+            sessions.remove(&ip);
             continue;
+        };
+
+        let session = sessions.entry(ip).or_default();
+        if session.generation != generation {
+            // Sessão nova ou re-negociada: o estado preditivo velho é lixo, e
+            // os frames do codec anterior que ainda estão em voo têm uma
+            // janela curta para serem aceitos.
+            // Só há codec "anterior" depois da primeira geração da sessão; na
+            // primeira, nada do passado pode ser aceito.
+            session.previous = (session.generation != 0).then_some(session.codec);
+            session.generation = generation;
+            session.codec = negotiated;
+            session.transition = CODEC_TRANSITION_FRAMES;
+            session.wrong_run = 0;
+            session.error_run = 0;
+            session.rebuilt = false;
+            session.opus = None;
+        }
+
+        if header.codec != session.codec {
+            let na_janela = session.transition > 0 && session.previous == Some(header.codec);
+            if na_janela {
+                session.transition -= 1;
+                if let Ok(mut guard) = buffer.lock() {
+                    guard.note_codec_transition();
+                }
+            } else {
+                session.wrong_run += 1;
+                if let Ok(mut guard) = buffer.lock() {
+                    guard.note_wrong_codec();
+                }
+                if session.wrong_run >= WRONG_CODEC_LIMIT && session.codec != AudioCodec::Pcm16 {
+                    // Codec prometido e não entregue: o controle avisa o
+                    // cliente e a próxima geração reabre a sessão em PCM.
+                    eprintln!(
+                        "[codec] {ip}: {WRONG_CODEC_LIMIT} frames com codec errado \
+                         (esperado {}), caindo para PCM",
+                        codec_to_str(session.codec)
+                    );
+                    codecs.downgrade(ip);
+                    sessions.remove(&ip);
+                }
+                continue;
+            }
+        } else {
+            session.wrong_run = 0;
         }
 
         // Latência de rede: do capture (no relógio do celular) até a chegada
@@ -554,43 +628,127 @@ pub async fn receive_frames(
             latency.observe(header.capture_ts);
         }
 
-        // Frame mutado: mantemos a sequência (inserindo silêncio) para evitar
-        // buracos de seq e inflação artificial da perda.
-        let samples: Vec<i16> = if header.is_muted() {
-            vec![0; payload.len() / 2]
-        } else if let Some(gain) = &remote_gain {
-            if gain.muted() {
-                vec![0; payload.len() / 2]
-            } else {
-                let vol = gain.volume();
-                if vol == VOLUME_UNITY {
-                    payload
-                        .chunks_exact(2)
-                        .map(|pair| i16::from_le_bytes([pair[0], pair[1]]))
-                        .collect()
-                } else {
-                    payload
-                        .chunks_exact(2)
-                        .map(|pair| {
-                            let s = i16::from_le_bytes([pair[0], pair[1]]);
-                            let v = (s as i32 * vol as i32 / VOLUME_UNITY as i32)
-                                .clamp(i16::MIN as i32, i16::MAX as i32);
-                            v as i16
-                        })
-                        .collect()
-                }
+        let Some(samples) = amostras_do_frame(
+            header.codec,
+            payload,
+            header.is_muted(),
+            remote_gain.as_deref(),
+            session,
+            &mut scratch,
+        ) else {
+            if let Ok(mut guard) = buffer.lock() {
+                guard.note_decode_error();
             }
-        } else {
-            payload
-                .chunks_exact(2)
-                .map(|pair| i16::from_le_bytes([pair[0], pair[1]]))
-                .collect()
+            continue;
         };
 
         // Decode/ganho fora do lock: minimiza contenção com o callback RT do sink.
         if let Ok(mut guard) = buffer.lock() {
             guard.push_with_ts(header.seq, header.capture_ts, samples);
         }
+    }
+}
+
+/// Estado de decode de uma sessão. PCM não tem estado; Opus tem, e ele é
+/// recriado quando a geração da sessão muda.
+#[derive(Default)]
+struct SessionDecoder {
+    /// Geração da sessão registrada na célula de codecs.
+    generation: u64,
+    /// Codec negociado nesta geração.
+    codec: AudioCodec,
+    /// Codec da geração anterior, aceito por alguns frames em voo.
+    previous: Option<AudioCodec>,
+    /// Frames restantes da janela de transição.
+    transition: u32,
+    /// Frames consecutivos com codec errado.
+    wrong_run: u32,
+    /// Erros consecutivos de decode.
+    error_run: u32,
+    /// Se já tentamos reconstruir o decoder nesta sessão.
+    rebuilt: bool,
+    /// Decoder Opus da sessão.
+    opus: Option<opus::Decoder>,
+}
+
+/// Transforma o payload em amostras, aplicando mute e ganho remoto.
+///
+/// `None` = frame descartado (erro de decode), já contabilizado pelo chamador.
+/// Um frame mutado ainda é **decodificado**: pular o decode deixaria o
+/// preditor do Opus dessincronizado e o áudio seguinte sairia distorcido.
+fn amostras_do_frame(
+    codec: AudioCodec,
+    payload: &[u8],
+    mutado: bool,
+    remote_gain: Option<&RemoteGain>,
+    session: &mut SessionDecoder,
+    scratch: &mut [i16; FRAME_SAMPLES],
+) -> Option<Vec<i16>> {
+    let mut samples: Vec<i16> = match codec {
+        AudioCodec::Pcm16 => payload
+            .chunks_exact(2)
+            .map(|pair| i16::from_le_bytes([pair[0], pair[1]]))
+            .collect(),
+        AudioCodec::Opus => {
+            if session.opus.is_none() {
+                match opus::Decoder::new(SAMPLE_RATE, opus::Channels::Mono) {
+                    Ok(decoder) => session.opus = Some(decoder),
+                    Err(err) => {
+                        eprintln!("[codec] decoder opus indisponível ({err}), sessão em PCM");
+                        session.error_run += 1;
+                        return None;
+                    }
+                }
+            }
+            let decoder = session.opus.as_mut()?;
+            match codec::decode_frame(decoder, payload, scratch) {
+                Ok(()) => scratch.to_vec(),
+                Err(reason) => {
+                    session.error_run += 1;
+                    if session.error_run >= DECODE_ERROR_LIMIT {
+                        if session.rebuilt {
+                            eprintln!(
+                                "[codec] decoder falhou depois de reconstruído ({reason}); \
+                                 sessão cai para PCM"
+                            );
+                        } else {
+                            eprintln!("[codec] decoder com erro ({reason}), reconstruindo");
+                            session.rebuilt = true;
+                            session.error_run = 0;
+                            session.opus = None;
+                        }
+                    }
+                    return None;
+                }
+            }
+        }
+    };
+
+    aplicar_ganho(&mut samples, remote_gain, mutado);
+    Some(samples)
+}
+
+/// Aplica mute do celular e o ganho remoto do PC sobre as amostras decodificadas.
+///
+/// Frame mutado continua ocupando a sequência (silêncio, não ausência): buraco
+/// de `seq` inflaria a contagem de perda e dispararia o PLC à toa.
+fn aplicar_ganho(samples: &mut [i16], remote_gain: Option<&RemoteGain>, mutado: bool) {
+    let zerar = mutado || remote_gain.is_some_and(RemoteGain::muted);
+    if zerar {
+        samples.iter_mut().for_each(|sample| *sample = 0);
+        return;
+    }
+    let Some(gain) = remote_gain else {
+        return;
+    };
+    let vol = gain.volume();
+    if vol == VOLUME_UNITY {
+        return;
+    }
+    for sample in samples {
+        let aplicado = (i32::from(*sample) * vol as i32 / VOLUME_UNITY as i32)
+            .clamp(i16::MIN as i32, i16::MAX as i32);
+        *sample = aplicado as i16;
     }
 }
 
@@ -606,6 +764,26 @@ pub fn build_frame(seq: u32, capture_ts_ms: u32, pcm: &[i16]) -> Vec<u8> {
     let mut datagram = Vec::with_capacity(HEADER_LEN + usize::from(payload_len));
     datagram.extend_from_slice(&header.encode());
     datagram.extend(pcm.iter().flat_map(|sample| sample.to_le_bytes()));
+    datagram
+}
+
+/// Monta o datagrama com um payload já codificado (pacote Opus de 10 ms).
+///
+/// Um datagrama carrega **um** pacote: o `seq` continua adiantando de 1 em 1
+/// frame de 10 ms, e o jitter buffer não precisa saber o que é Opus.
+#[must_use]
+pub fn build_frame_codec(
+    seq: u32,
+    capture_ts_ms: u32,
+    codec: AudioCodec,
+    payload: &[u8],
+) -> Vec<u8> {
+    let payload_len = u16::try_from(payload.len()).unwrap_or(0);
+    let header = AudioFrameHeader::new(seq, capture_ts_ms, payload_len, codec);
+
+    let mut datagram = Vec::with_capacity(HEADER_LEN + payload.len());
+    datagram.extend_from_slice(&header.encode());
+    datagram.extend_from_slice(payload);
     datagram
 }
 

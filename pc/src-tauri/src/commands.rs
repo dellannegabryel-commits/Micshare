@@ -171,6 +171,13 @@ pub async fn list_output_devices() -> Result<Vec<crate::audio::OutputDevice>, Co
     output_devices().map_err(CommandError::audio_device)
 }
 
+/// Muda o codec permitido nas sessões (a allowlist vem do autoteste do libopus;
+/// os valores possíveis chegam à UI por `get_server_stats.codecAllowed`).
+#[tauri::command]
+pub async fn set_codec(state: State<'_, AppState>, codec: String) -> Result<String, CommandError> {
+    state.set_codec(codec).await
+}
+
 /// Inicia o beacon de descoberta (se não estiver rodando).
 #[tauri::command]
 pub async fn start_discovery(state: State<'_, AppState>) -> Result<BeaconStatus, CommandError> {

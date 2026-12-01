@@ -6,7 +6,9 @@ pub mod ctrl;
 use serde::{Deserialize, Serialize};
 
 pub use audio::{AudioCodec, AudioFrameHeader, FrameError};
-pub use ctrl::{CODEC_OPUS, CODEC_PCM16, CTRL_VERSION, CtrlMessage};
+pub use ctrl::{
+    CODEC_OPUS, CODEC_PCM16, CTRL_VERSION, CtrlMessage, ERR_CODEC_UNAVAILABLE, ERR_DECODER_FAILED,
+};
 
 /// Porta do beacon UDP de descoberta (broadcast na rede local).
 pub const DISCOVERY_PORT: u16 = 41234;

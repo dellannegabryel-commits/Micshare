@@ -46,6 +46,25 @@ impl AppState {
         *self.config.write().await = config;
     }
 
+    /// Muda o codec permitido e guarda a escolha na config em memória, para o
+    /// restart do servidor manter o que o operador escolheu na UI.
+    pub async fn set_codec(&self, codec: String) -> Result<String, CommandError> {
+        let server =
+            self.server.read().await.clone().ok_or_else(|| {
+                CommandError::new("serverNotRunning", "servidor não está rodando")
+            })?;
+
+        server
+            .set_codec(&codec)
+            .await
+            .map_err(|err| CommandError::new("codecUnavailable", format!("{err}")))?;
+
+        let mut config = self.config().await;
+        config.codec = codec.clone();
+        self.set_config(config).await;
+        Ok(codec)
+    }
+
     /// Inicia o servidor (descoberta + controle + áudio).
     ///
     /// Retorna `Err(CommandError)` com código estável em caso de falha.

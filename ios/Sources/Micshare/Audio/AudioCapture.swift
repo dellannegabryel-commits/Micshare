@@ -21,12 +21,35 @@ final class AudioCapture {
     private var sender: AudioSender?
     private var isRunning = false
 
+    /// Codec em uso no ar (o `welcome` do PC é vinculante).
+    private var codec = MicshareProtocol.codecPCM16
+    private var encoder: OpusEncoder?
+
+    /// Chamado quando o encoder falha no meio da stream e o app cai para PCM.
+    var onCodecFallback: ((String) -> Void)?
+
     init(onFrame: @escaping (CapturedFrame) -> Void) {
         self.onFrame = onFrame
     }
 
-    func start(host: String, port: UInt16) throws {
+    func start(host: String, port: UInt16, codec: String = MicshareProtocol.codecPCM16) throws {
         guard !isRunning else { return }
+        self.codec = codec
+        if codec == MicshareProtocol.codecOpus {
+            do {
+                encoder = try OpusEncoder(
+                    sampleRate: Double(MicshareProtocol.sampleRate),
+                    channels: Int(MicshareProtocol.channels),
+                    bitrate: MicshareProtocol.opusBitrate
+                )
+            } catch {
+                // Sem encoder: PCM imediato, sem esperar o primeiro frame para
+                // descobrir que o codec não existe neste iOS.
+                encoder = nil
+                self.codec = MicshareProtocol.codecPCM16
+                onCodecFallback?(MicshareProtocol.codecPCM16)
+            }
+        }
         let session = AVAudioSession.sharedInstance()
         try session.setCategory(.playAndRecord, mode: .voiceChat,
                                 options: [.defaultToSpeaker, .allowBluetoothHFP, .allowBluetoothA2DP])
@@ -61,10 +84,29 @@ final class AudioCapture {
                 self.onFrame(captured)
                 if let sender = self.sender {
                     let flags = self.muted ? AudioFrame.flagMuted : 0
-                    let datagram = AudioFrame.encode(seq: self.sequence &+ 1,
+                    let seq = self.sequence &+ 1
+                    self.sequence = self.sequence &+ 1
+                    var datagram = AudioFrame.encode(seq: seq,
                                                      captureTsMs: captured.captureTsMs,
                                                      flags: flags, pcm: frame)
-                    self.sequence = self.sequence &+ 1
+                    if self.codec == MicshareProtocol.codecOpus, let encoder = self.encoder {
+                        if let packet = try? encoder.encode(frame),
+                           OpusPacket.isTenMsMono(packet) {
+                            datagram = AudioFrame.encodePayload(
+                                seq: seq,
+                                captureTsMs: captured.captureTsMs,
+                                flags: flags,
+                                codec: AudioFrame.codecOpus,
+                                payload: packet
+                            )
+                        } else {
+                            // Encoder abriu e falhou neste frame: PCM daqui em
+                            // diante, sem buraco de `seq`, e o PC é avisado.
+                            self.encoder = nil
+                            self.codec = MicshareProtocol.codecPCM16
+                            self.onCodecFallback?(MicshareProtocol.codecPCM16)
+                        }
+                    }
                     sender.send(datagram)
                 }
             }
@@ -76,6 +118,10 @@ final class AudioCapture {
     }
 
     func setMuted(_ muted: Bool) { self.muted = muted }
+
+    /// `true` se o encoder Opus está ativo neste momento (a UI mostra o codec
+    /// realmente em uso, não o pedido).
+    var isUsingOpus: Bool { codec == MicshareProtocol.codecOpus && encoder != nil }
 
     func stop() {
         guard isRunning else { return }

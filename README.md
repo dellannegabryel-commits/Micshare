@@ -91,7 +91,13 @@ Três canais independentes, cada um com a garantia que precisa:
 | 8 | 4 | `capture_ts` | u32, ms do relógio **monotônico** do celular (`SystemClock.elapsedRealtime`) |
 | 12 | 2 | `payload_len` | u16, validado contra o datagrama |
 | 14 | 1 | `channels` | `1` (mono) |
-| 15 | 1 | `codec` | `0` = PCM s16le, `1` = Opus |
+| 15 | 1 | `codec` | `0` = PCM s16le, `1` = Opus (10 ms por pacote) |
+
+**Codec** (PCM e Opus): `hello.codec` é a preferência do cliente, `hello.codecs` é a lista de codecs que ele **comprovou** neste aparelho/build, e `welcome.codec` é a palavra final do PC — o celular codifica o que veio de lá, nunca o que pediu. Opus só é concedido se os três portões passarem: probe do cliente, autoteste do libopus no PC e allowlist do operador. Medido: **38,6 kbit/s** no ar com Opus (24 kbit/s de áudio + header de 16 B a 100 frames/s) contra **784 kbit/s** do PCM, com o jitter buffer, o PLC e a geometria de frames intactos.
+
+```bash
+cd pc/src-tauri && cargo run --example lossy_client -- --codec opus --drop-pct 20 --jitter-ms 30 --count 600
+```
 
 **Jitter buffer** (PC): `BTreeMap` indexado pelo `seq` absoluto (`pc/src-tauri/src/audio/jitter.rs`), com alvo **adaptativo pelo p95** dos deltas de `capture_ts` numa janela de 100 frames (2–8 frames; deltas acima de 4× o frame são descartados como outlier), *fast-forward* quando a fila estoura e *flush* acima de 250 ms. É ele que transforma o jitter do Wi-Fi em áudio estável.
 
@@ -101,7 +107,7 @@ Três canais independentes, cada um com a garantia que precisa:
 
 ## Desenvolvimento
 
-Pré-requisitos: Node 24+ (é o que o CI usa), Rust 1.85+ (edition 2024), JDK 21, Android SDK 35.
+Pré-requisitos: Node 24+ (é o que o CI usa), Rust 1.85+ (edition 2024), JDK 21, Android SDK 35, NDK r27 (`27.2.12479018`) e CMake 3.22.1 para o build nativo do Android (o app embute o libopus), e `cmake` para o build do PC (o crate `opus` compila o libopus junto).
 
 ### App do PC (Rust + Tauri)
 
@@ -201,7 +207,7 @@ Fases 0–5 do roadmap concluídas: PoC de áudio, descoberta zero-config, contr
 
 A v0.5.0 fecha a **Fase 6 — Voice Quality**: AEC/NS via `android.media.audiofx` na fonte `MIC`, seletor de microfone, leitura de `AudioRecord` sem zero-fill (carry entre leituras), `capture_ts` monotônico, PLC limitado com fade no PC, mute/volume do celular valendo de verdade (ganho remoto no ingest) e latência de rede instrumentada por software. O CI roda Rust, Node e Android em push e pull_request; a release sai de uma tag `v*.*.*` na `main`.
 
-Em aberto: codec Opus (o wire format já reserva o campo, mas o pipeline usa PCM s16le) e a medição acústica (Método A) — o bipe de teste e o `scripts/onset-diff.py` estão prontos, mas a execução ainda é manual e exige hardware.
+Em aberto: a medição acústica (Método A) — o bipe de teste e o `scripts/onset-diff.py` estão prontos, mas a execução ainda é manual e exige hardware.
 
 ## Limitações conhecidas
 
@@ -209,5 +215,5 @@ Em aberto: codec Opus (o wire format já reserva o campo, mas o pipeline usa PCM
 - **Sem pareamento real.** Não existe código de 6 dígitos: o controle de acesso é a **allowlist de IP** — o áudio UDP só é aceito do IP que tem sessão de controle ativa.
 - **Depende do cabo virtual** instalado no PC para que o sistema enxergue um microfone.
 - **Isolamento de cliente** em AP corporativo/guest impede a descoberta e costuma bloquear o áudio. O celular não tem entrada de IP manual — se o beacon e o probe unicast não passarem, a rede precisa liberar broadcast.
-- **Opus ainda não é implementado** — o wire format já reserva o codec, mas o pipeline usa PCM s16le.
+- **Opus é opt-in e só aparece onde foi comprovado** — o PC testa o libopus embutido na subida e o celular/iphone codifica 50 frames sintéticos antes de oferecer o codec; sem prova, o seletor lista apenas PCM.
 - **Latência acústica (Método A) ainda não executada** — o número publicado é estimativa/instrumentação de software (`docs/latencia.md`); falta a medição com hardware.

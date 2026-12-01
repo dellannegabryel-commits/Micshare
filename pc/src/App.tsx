@@ -1,9 +1,11 @@
 import { ServerStatus } from './components/ServerStatus';
 import { DeviceSelector } from './components/DeviceSelector';
+import { CodecSelector } from './components/CodecSelector';
 import { ControlsPanel } from './components/ControlsPanel';
 import { StatsPanel } from './components/StatsPanel';
 import { LogConsole } from './components/LogConsole';
 import { useServer } from './hooks/useServer';
+import type { ServerConfig } from './types';
 import { Mic, Settings, XCircle } from 'lucide-react';
 
 function App() {
@@ -26,6 +28,7 @@ function App() {
     setMute,
     setVolume,
     setActiveSink,
+    setCodec,
     clearLogs,
   } = useServer();
 
@@ -103,6 +106,20 @@ function App() {
             onRefresh={refreshDevices}
             onInstallVBCable={(direct) => { installVBCable(direct).catch(() => {}); }}
             installing={loading}
+          />
+
+          {/* Codec — só lista o que o autoteste do PC comprovou */}
+          <CodecSelector
+            allowed={stats.codecAllowed}
+            configured={config.codec}
+            reason={stats.codecReason}
+            sessions={stats.codecSessions}
+            onChange={(codec) => {
+              updateConfig({ codec: codec as ServerConfig['codec'] });
+              setCodec(codec).catch(() => {
+                // Erro já registrado em `error`/logs pelo hook.
+              });
+            }}
           />
 
           {/* Controls Panel */}

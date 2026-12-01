@@ -1,6 +1,6 @@
 [package]
 name = "micshare-pc-ui"
-version = "0.5.1"
+version = "0.6.0"
 description = "PelancaMic — servidor de microfone para PC"
 edition = "2024"
 rust-version = "1.85"
@@ -24,3 +24,7 @@ serde_json = "1.0"
 hostname = "0.4"
 if-addrs = "0.15"
 open = "5"
+# Decodificador Opus do pipeline de ingest (fase 8). Build `bundled`: compila
+# o libopus em C via cmake — o mesmo C que o Android vendors em
+# `mobile/third_party/opus` e que o iOS usa via AudioToolbox.
+opus = "0.4"

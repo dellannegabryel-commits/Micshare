@@ -15,6 +15,11 @@ fn connect_addr(addr: SocketAddr) -> SocketAddr {
 }
 
 async fn start_server() -> SocketAddr {
+    start_control().await.1
+}
+
+/// Como `start_server`, mas devolve o servidor para injetar o autoteste.
+async fn start_control() -> (std::sync::Arc<ControlServer>, SocketAddr) {
     let server = ControlServer::bind(ControlConfig {
         port: 0,
         audio_port: 41235,
@@ -25,12 +30,39 @@ async fn start_server() -> SocketAddr {
     .unwrap();
 
     let addr = server.local_addr().unwrap();
+    let server = std::sync::Arc::new(server);
+    let task = std::sync::Arc::clone(&server);
     tokio::spawn(async move {
-        if let Err(err) = std::sync::Arc::new(server).run().await {
+        if let Err(err) = task.run().await {
             eprintln!("[controle] encerrou: {err}");
         }
     });
-    addr
+    (server, addr)
+}
+
+/// Lê mensagens até achar o `welcome`, tolerando o `error` que pode vir antes
+/// quando o servidor rejeita o codec pedido (é assim que ele avisa em vez de
+/// entregar silêncio).
+async fn wait_welcome(
+    ws: &mut (impl StreamExt<Item = Result<Message, tokio_tungstenite::tungstenite::Error>> + Unpin),
+) -> CtrlMessage {
+    for _ in 0..8 {
+        let message = tokio::time::timeout(std::time::Duration::from_secs(3), ws.next())
+            .await
+            .expect("sem resposta do servidor")
+            .expect("conexão fechada")
+            .expect("frame inválido");
+        let parsed: CtrlMessage = serde_json::from_str(&message.into_text().unwrap()).unwrap();
+        match parsed {
+            CtrlMessage::Welcome { .. } => return parsed,
+            CtrlMessage::Error { code, .. } => {
+                // O único erro aceitável antes do welcome é a recusa de codec.
+                assert_eq!(code, "codec_unavailable", "erro inesperado: {code}");
+            }
+            other => panic!("esperava welcome, recebeu {other:?}"),
+        }
+    }
+    panic!("welcome não chegou em 8 mensagens");
 }
 
 #[tokio::test]
@@ -47,6 +79,7 @@ async fn hello_recebe_welcome() {
         channels: 1,
         codec: "pcm16".into(),
         frame_ms: 10,
+        codecs: Vec::new(),
     };
     ws.send(Message::Text(serde_json::to_string(&hello).unwrap().into()))
         .await
@@ -157,6 +190,7 @@ async fn sessao_registrada_e_removida_no_close() {
         channels: 1,
         codec: "pcm16".into(),
         frame_ms: 10,
+        codecs: Vec::new(),
     };
     ws.send(Message::Text(serde_json::to_string(&hello).unwrap().into()))
         .await
@@ -215,6 +249,7 @@ async fn mute_e_volume_sao_aplicados() {
         channels: 1,
         codec: "pcm16".into(),
         frame_ms: 10,
+        codecs: Vec::new(),
     };
     ws.send(Message::Text(serde_json::to_string(&hello).unwrap().into()))
         .await
@@ -247,11 +282,11 @@ async fn mute_e_volume_sao_aplicados() {
     );
 }
 
-/// O `hello` com codec `opus` deve ser respondido com `pcm16`: o pipeline
-/// só decodifica PCM, então negociar Opus criava um buraco negro (áudio
-/// mudo sem erro).
+/// Celular antigo (sem `codecs` declarados) pedindo `opus` tem de receber
+/// `pcm16`: sem prova de nada no cliente, conceder Opus é o buraco negro que
+/// tirou a negociação do ar na v0.5. Este teste é a regressão perpétua disso.
 #[tokio::test]
-async fn hello_com_opus_responde_pcm16() {
+async fn hello_com_opus_sem_codecs_declarados_responde_pcm16() {
     let addr = start_server().await;
     let (mut ws, _) = tokio_tungstenite::connect_async(format!("ws://{}", connect_addr(addr)))
         .await
@@ -264,22 +299,129 @@ async fn hello_com_opus_responde_pcm16() {
         channels: 1,
         codec: "opus".into(),
         frame_ms: 10,
+        codecs: Vec::new(),
     };
     ws.send(Message::Text(serde_json::to_string(&hello).unwrap().into()))
         .await
         .unwrap();
 
-    let response = tokio::time::timeout(std::time::Duration::from_secs(3), ws.next())
-        .await
-        .unwrap()
-        .unwrap()
-        .unwrap();
-    let welcome: CtrlMessage = serde_json::from_str(&response.into_text().unwrap()).unwrap();
-
-    match welcome {
+    match wait_welcome(&mut ws).await {
         CtrlMessage::Welcome { codec, .. } => {
-            assert_eq!(codec, "pcm16", "o servidor não pode negociar opus");
+            assert_eq!(codec, "pcm16", "sem codecs declarados não se negocia opus");
         }
+        other => panic!("esperava welcome, recebeu {other:?}"),
+    }
+}
+
+/// Cliente novo + libopus comprovado + operador permitindo Opus ⇒ `welcome`
+/// devolve `opus`, e é esse valor que o celular tem de codificar.
+#[tokio::test]
+async fn hello_com_opus_provido_negocia_opus() {
+    let (control, addr) = start_control().await;
+    control
+        .set_probe(micshare_pc_ui_lib::audio::CodecProbeState::Proven(
+            "teste".to_owned(),
+        ))
+        .await;
+    control
+        .set_codec("opus")
+        .await
+        .expect("opus deveria ser aceito");
+
+    let (mut ws, _) = tokio_tungstenite::connect_async(format!("ws://{}", connect_addr(addr)))
+        .await
+        .unwrap();
+    let hello = CtrlMessage::Hello {
+        v: 1,
+        token: String::new(),
+        sample_rate: 48000,
+        channels: 1,
+        codec: "opus".into(),
+        frame_ms: 10,
+        codecs: vec!["pcm16".to_owned(), "opus".to_owned()],
+    };
+    ws.send(Message::Text(serde_json::to_string(&hello).unwrap().into()))
+        .await
+        .unwrap();
+
+    match wait_welcome(&mut ws).await {
+        CtrlMessage::Welcome { codec, .. } => assert_eq!(codec, "opus"),
+        other => panic!("esperava welcome, recebeu {other:?}"),
+    }
+}
+
+/// Probe reprovado ⇒ nem o operador nem o cliente conseguem Opus. A recusa é
+/// explícita (`set_codec` devolve erro), nunca um codec listado semdecoder.
+#[tokio::test]
+async fn pc_bloqueia_opus_quando_probe_falha() {
+    let (control, addr) = start_control().await;
+    control
+        .set_probe(micshare_pc_ui_lib::audio::CodecProbeState::Failed(
+            "libopus ausente".to_owned(),
+        ))
+        .await;
+
+    let recusa = control
+        .set_codec("opus")
+        .await
+        .expect_err("probe falhou, opus não vale");
+    assert!(recusa.contains("não comprovado"), "motivo: {recusa}");
+
+    let (mut ws, _) = tokio_tungstenite::connect_async(format!("ws://{}", connect_addr(addr)))
+        .await
+        .unwrap();
+    let hello = CtrlMessage::Hello {
+        v: 1,
+        token: String::new(),
+        sample_rate: 48000,
+        channels: 1,
+        codec: "opus".into(),
+        frame_ms: 10,
+        codecs: vec!["pcm16".to_owned(), "opus".to_owned()],
+    };
+    ws.send(Message::Text(serde_json::to_string(&hello).unwrap().into()))
+        .await
+        .unwrap();
+
+    match wait_welcome(&mut ws).await {
+        CtrlMessage::Welcome { codec, .. } => assert_eq!(codec, "pcm16"),
+        other => panic!("esperava welcome, recebeu {other:?}"),
+    }
+
+    let (allowed, reason) = control.codec_status().await;
+    assert_eq!(allowed, vec!["pcm16"], "UI não pode listar o que falhou");
+    assert_eq!(reason, "libopus ausente");
+}
+
+/// Cliente que não pediu Opus continua em PCM mesmo com tudo liberado no PC.
+#[tokio::test]
+async fn hello_pedindo_pcm16_nunca_e_elevado_a_opus() {
+    let (control, addr) = start_control().await;
+    control
+        .set_probe(micshare_pc_ui_lib::audio::CodecProbeState::Proven(
+            "teste".to_owned(),
+        ))
+        .await;
+    control.set_codec("opus").await.unwrap();
+
+    let (mut ws, _) = tokio_tungstenite::connect_async(format!("ws://{}", connect_addr(addr)))
+        .await
+        .unwrap();
+    let hello = CtrlMessage::Hello {
+        v: 1,
+        token: String::new(),
+        sample_rate: 48000,
+        channels: 1,
+        codec: "pcm16".into(),
+        frame_ms: 10,
+        codecs: vec!["pcm16".to_owned(), "opus".to_owned()],
+    };
+    ws.send(Message::Text(serde_json::to_string(&hello).unwrap().into()))
+        .await
+        .unwrap();
+
+    match wait_welcome(&mut ws).await {
+        CtrlMessage::Welcome { codec, .. } => assert_eq!(codec, "pcm16"),
         other => panic!("esperava welcome, recebeu {other:?}"),
     }
 }
@@ -298,6 +440,7 @@ async fn cliente_recebe_stats_periodico() {
         channels: 1,
         codec: "pcm16".into(),
         frame_ms: 10,
+        codecs: Vec::new(),
     };
     ws.send(Message::Text(serde_json::to_string(&hello).unwrap().into()))
         .await
@@ -358,6 +501,7 @@ async fn ping_recebe_pong_e_publica_o_offset() {
         channels: 1,
         codec: "pcm16".into(),
         frame_ms: 10,
+        codecs: Vec::new(),
     };
     ws.send(Message::Text(serde_json::to_string(&hello).unwrap().into()))
         .await
