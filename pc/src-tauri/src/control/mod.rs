@@ -15,7 +15,7 @@ use tokio::net::TcpListener;
 use tokio::sync::{RwLock, mpsc};
 use tokio_tungstenite::tungstenite::Message;
 
-use crate::protocol::{CODEC_PCM16, CtrlMessage};
+use crate::protocol::{CODEC_OPUS, CODEC_PCM16, CtrlMessage, ERR_CODEC_UNAVAILABLE};
 
 /// Tamanho máximo de uma mensagem de controle (docs §10: 1 KB).
 pub const MAX_MESSAGE_LEN: usize = 1024;
@@ -96,7 +96,39 @@ struct SessionEntry {
     info: SessionInfo,
     /// Endereço do celular (usado na allowlist de áudio).
     addr: IpAddr,
+    /// Codecs que o cliente declarou no `hello` (vazio = cliente antigo).
+    declared: Vec<String>,
     tx: mpsc::UnboundedSender<CtrlMessage>,
+}
+
+/// Concede o codec de uma sessão.
+///
+/// Três condições precisam valer, ou a sessão abre em PCM: o PC tem de permitir
+/// o codec pedido (config do operador), o libopus embutido tem de ter passado no
+/// autoteste, e o cliente tem de ter **comprovado** o codec no `hello.codecs`.
+/// Cliente antigo declara lista vazia: nunca recebe Opus, e por isso nunca
+/// acontece o "celular codifica Opus, PC decodifica PCM".
+#[must_use]
+pub fn grant_codec(
+    requested: &str,
+    declared: &[String],
+    configured: &str,
+    probe: Option<&crate::audio::CodecProbeState>,
+) -> &'static str {
+    if requested != crate::protocol::ctrl::CODEC_OPUS
+        || configured != crate::protocol::ctrl::CODEC_OPUS
+    {
+        return crate::protocol::ctrl::CODEC_PCM16;
+    }
+    let comprovado = declared
+        .iter()
+        .any(|codec| codec == crate::protocol::ctrl::CODEC_OPUS);
+    let provado_no_pc = probe.is_some_and(|probe| probe.allows(crate::protocol::ctrl::CODEC_OPUS));
+    if comprovado && provado_no_pc {
+        crate::protocol::ctrl::CODEC_OPUS
+    } else {
+        crate::protocol::ctrl::CODEC_PCM16
+    }
 }
 
 /// Evento do ciclo de vida de uma sessão de controle.
@@ -129,6 +161,10 @@ pub struct ControlServer {
     allowed: Arc<crate::audio::AllowedSources>,
     /// Codec negociado por IP (preenchido no `hello`), lido pelo ingest.
     codecs: Arc<crate::audio::SessionCodecs>,
+    /// Codec que o operador permite nas sessões novas (`pcm16`/`opus`).
+    configured: RwLock<String>,
+    /// Resultado do autoteste do libopus neste binário; `None` = ainda rodando.
+    probe: RwLock<Option<crate::audio::CodecProbeState>>,
     /// Offset entre o relógio do celular e o do PC (publicado no `ping`).
     offset: Arc<crate::audio::ClockOffset>,
 }
@@ -149,6 +185,8 @@ impl ControlServer {
             remote_gain: Arc::new(crate::audio::RemoteGain::new()),
             allowed: Arc::new(crate::audio::AllowedSources::default()),
             codecs: Arc::new(crate::audio::SessionCodecs::default()),
+            configured: RwLock::new(crate::protocol::ctrl::CODEC_PCM16.to_owned()),
+            probe: RwLock::new(None),
             offset: Arc::new(crate::audio::ClockOffset::default()),
         })
     }
@@ -169,6 +207,68 @@ impl ControlServer {
     #[must_use]
     pub fn codec_cell(&self) -> Arc<crate::audio::SessionCodecs> {
         Arc::clone(&self.codecs)
+    }
+
+    /// Codec que o operador permite nas sessões novas.
+    pub async fn configured_codec(&self) -> String {
+        self.configured.read().await.clone()
+    }
+
+    /// Registra o resultado do autoteste do libopus (chamado pelo `Server`).
+    pub async fn set_probe(&self, probe: crate::audio::CodecProbeState) {
+        let reason = probe.reason().to_owned();
+        *self.probe.write().await = Some(probe);
+        eprintln!("[codec] autoteste: {reason}");
+    }
+
+    /// Codecs que a UI pode listar: PCM sempre; Opus apenas se comprovado.
+    ///
+    /// O `configured` não entra aqui — ele é a escolha do operador entre os que
+    /// o binário provou, não um motivo para oferecer o que não foi provado.
+    pub async fn codec_status(&self) -> (Vec<&'static str>, String) {
+        let probe = self.probe.read().await.clone();
+        let allowed = match probe.as_ref() {
+            // Sem probe ainda: só PCM, para nunca prometer o que não foi testado.
+            None => vec![CODEC_PCM16],
+            Some(probe) if probe.allows(CODEC_OPUS) => vec![CODEC_PCM16, CODEC_OPUS],
+            Some(_) => vec![CODEC_PCM16],
+        };
+        let reason = probe
+            .as_ref()
+            .map_or_else(|| "pendente".to_owned(), |probe| probe.reason().to_owned());
+        (allowed, reason)
+    }
+
+    /// Muda o codec permitido nas sessões e re-negocia as que estão vivas.
+    ///
+    /// Retorna o código do erro quando o pedido é impossível, para o comando
+    /// Tauri devolver a razão em vez de deixar a UI mostrando um codec que o
+    /// servidor não aceita.
+    pub async fn set_codec(&self, codec: &str) -> Result<(), String> {
+        let probe = self.probe.read().await.clone();
+        if codec != CODEC_PCM16 && codec != CODEC_OPUS {
+            return Err(format!("codec desconhecido: {codec}"));
+        }
+        if codec == CODEC_OPUS && !probe.as_ref().is_some_and(|probe| probe.allows(CODEC_OPUS)) {
+            return Err("libopus não comprovado neste binário".to_owned());
+        }
+        *self.configured.write().await = codec.to_owned();
+
+        // Re-negocia quem está conectado: só para clientes que declararam
+        // `codecs` (um cliente antigo não entende a mensagem `codec`).
+        let entries: Vec<SessionEntry> = self.sessions.read().await.values().cloned().collect();
+        for entry in entries {
+            if entry.declared.is_empty() {
+                continue;
+            }
+            let granted = grant_codec(codec, &entry.declared, codec, probe.as_ref());
+            self.codecs
+                .allow(entry.addr, crate::audio::codec_from_str(granted));
+            let _ = entry.tx.send(CtrlMessage::Codec {
+                codec: granted.to_owned(),
+            });
+        }
+        Ok(())
     }
 
     /// Offset entre o relógio do celular e o do PC, compartilhado com o
@@ -279,6 +379,21 @@ impl ControlServer {
         };
         drop(state);
         self.broadcast(&message).await;
+
+        // Downgrades decididos no ingest chegam aqui: o aviso pelo WS é do
+        // canal de controle, e 1 Hz é curto o bastante para o usuário não
+        // perceber o silêncio de uma troca de codec.
+        let pendentes = self.codecs.take_pending();
+        if !pendentes.is_empty() {
+            let entries: Vec<SessionEntry> = self.sessions.read().await.values().cloned().collect();
+            for entry in entries {
+                if pendentes.contains(&entry.addr) && !entry.declared.is_empty() {
+                    let _ = entry.tx.send(CtrlMessage::Codec {
+                        codec: CODEC_PCM16.to_owned(),
+                    });
+                }
+            }
+        }
     }
 
     /// Envia uma mensagem para todas as sessões ativas.
@@ -344,11 +459,13 @@ impl ControlServer {
 
             match serde_json::from_str::<CtrlMessage>(&text) {
                 Ok(CtrlMessage::Hello {
+                    v: _,
                     token,
                     sample_rate,
                     channels,
                     frame_ms,
-                    ..
+                    codec,
+                    codecs,
                 }) => {
                     // Uma conexão só pode abrir UMA sessão: um `hello`
                     // repetido criaria uma segunda entrada no mapa e a
@@ -372,11 +489,29 @@ impl ControlServer {
                     }
 
                     let id = self.new_session_id();
-                    // O servidor só aceita PCM s16le (receive_frames descarta
-                    // qualquer outro codec). A negociação de Opus foi removida
-                    // porque não há decoder no pipeline — aceitar "opus" aqui
-                    // criava um buraco negro (áudio mudo, sem erro).
-                    let negotiated = CODEC_PCM16;
+                    // Concessão real: o pedido do cliente só vira verdade se o
+                    // operador permitir, o libopus deste binário tiver passado
+                    // no autoteste e o cliente tiver comprovado o codec. PCM é
+                    // sempre o piso — sem buraco negro em nenhuma combinação.
+                    let probe = self.probe.read().await.clone();
+                    let configured = self.configured.read().await.clone();
+                    let negociado = grant_codec(&codec, &codecs, &configured, probe.as_ref());
+                    if negociado != codec {
+                        eprintln!(
+                            "[controle] {ip}: pedido {codec}, concedido {negociado} \
+                             (config={configured}, probe={})",
+                            probe.as_ref().map_or("pendente", |p| p.reason())
+                        );
+                        if codec != CODEC_PCM16 {
+                            let _ = tx.send(CtrlMessage::Error {
+                                code: ERR_CODEC_UNAVAILABLE.into(),
+                                message: format!(
+                                    "codec {codec} indisponível; sessão abre em {negociado}"
+                                ),
+                            });
+                        }
+                    }
+                    let negotiated = negociado;
 
                     // Reconexão: mesmo IP conectando de novo nesta execução.
                     {
@@ -396,6 +531,7 @@ impl ControlServer {
                                 connected_at: SystemTime::now(),
                             },
                             addr: peer_ip,
+                            declared: codecs.clone(),
                             tx: tx.clone(),
                         },
                     );

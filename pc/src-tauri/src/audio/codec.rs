@@ -70,6 +70,8 @@ pub struct SessionCodecs {
     /// IP → pilha de codecs (uma entrada por sessão de controle viva).
     sessions: Arc<Mutex<Sessoes>>,
     generation: Arc<AtomicU64>,
+    /// IPs derrubados para PCM pelo ingest, aguardando o aviso no WS.
+    pending: Arc<Mutex<Vec<IpAddr>>>,
 }
 
 impl SessionCodecs {
@@ -80,6 +82,21 @@ impl SessionCodecs {
             sessions.entry(ip).or_default().push((codec, generation));
         }
         generation
+    }
+
+    /// Lista de codecs que o PC pode oferecer (PCM sempre; Opus comprovado).
+    #[must_use]
+    pub fn allowed(&self, probe: &CodecProbeState) -> Vec<&'static str> {
+        probe.allowed()
+    }
+
+    /// Consome os IPs que precisam ouvir `codec: pcm16` (downgrade do ingest).
+    pub fn take_pending(&self) -> Vec<IpAddr> {
+        self.pending
+            .lock()
+            .ok()
+            .map(|mut pending| std::mem::take(&mut *pending))
+            .unwrap_or_default()
     }
 
     /// Remove a sessão mais recente do IP (emparelhado com [`Self::allow`]).
@@ -106,6 +123,13 @@ impl SessionCodecs {
             *stack.last_mut()? = (AudioCodec::Pcm16, generation);
             generation
         };
+        drop(guard);
+        // O aviso no canal de controle é feito pelo loop de stats (1 Hz): o
+        // ingest não tem acesso ao WebSocket, e enfileirar aqui evita um canal
+        // novo entre as duas camadas.
+        if let Ok(mut pending) = self.pending.lock() {
+            pending.push(ip);
+        }
         Some(generation)
     }
 
