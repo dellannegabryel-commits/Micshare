@@ -114,6 +114,42 @@ async fn datagrama_invalido_e_descartado() {
 }
 
 #[tokio::test]
+async fn frame_de_codec_nao_negociado_e_descartado_e_contado() {
+    let socket = UdpSocket::bind(("127.0.0.1", 0)).await.unwrap();
+    let addr = socket.local_addr().unwrap();
+
+    let buffer = buffer();
+    let task = tokio::spawn(receive_frames(
+        socket,
+        Arc::clone(&buffer),
+        None,
+        allow_localhost(),
+        None,
+    ));
+
+    let sender = UdpSocket::bind(("127.0.0.1", 0)).await.unwrap();
+    // Datagrama com o byte de codec = Opus (1) numa sessão que ainda não
+    // negociou Opus: tem de ser descartado e contabilizado, nunca virar
+    // silêncio dentro do jitter buffer.
+    let mut datagram = build_frame(0, 1_000, &vec![1_i16; FRAME_SAMPLES]);
+    datagram[15] = 1;
+    sender.send_to(&datagram, addr).await.unwrap();
+
+    tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+
+    let metrics = buffer.lock().unwrap().metrics();
+    assert_eq!(
+        metrics.received, 0,
+        "codec não negociado não pode entrar no buffer"
+    );
+    assert_eq!(
+        metrics.malformed, 1,
+        "descarte tem de ser visível nas métricas"
+    );
+    task.abort();
+}
+
+#[tokio::test]
 async fn canal_um_e_frame_por_frame() {
     let socket = UdpSocket::bind(("127.0.0.1", 0)).await.unwrap();
     let addr = socket.local_addr().unwrap();

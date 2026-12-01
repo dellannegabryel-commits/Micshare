@@ -38,6 +38,9 @@ pub struct JitterMetrics {
     pub received_fps: f32,
     /// Datagramas descartados por virem de um IP sem sessão de controle.
     pub rejected: u64,
+    /// Datagramas descartados por header inválido (magic, versão, tamanho,
+    /// canais ou codec fora de `{0, 1}`).
+    pub malformed: u64,
     /// Callbacks de saída que não conseguiram lock do jitter buffer (silêncio).
     pub sink_lock_failures: u64,
 }
@@ -611,6 +614,11 @@ impl JitterBuffer {
     /// Conta um datagrama descartado na origem (IP sem sessão de controle).
     pub fn note_rejected(&mut self) {
         self.metrics.rejected += 1;
+    }
+
+    /// Conta um datagrama descartado por header inválido ou codec não aceito.
+    pub fn note_malformed(&mut self) {
+        self.metrics.malformed += 1;
     }
 
     /// Conta um callback de saída que não obteve o lock (silêncio emitido).

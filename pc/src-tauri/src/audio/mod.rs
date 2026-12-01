@@ -33,8 +33,8 @@ type DynError = Box<dyn std::error::Error + Send + Sync>;
 /// Taxa de amostragem do pipeline de áudio.
 pub const SAMPLE_RATE: u32 = 48_000;
 
-/// Canais do pipeline de áudio (mono).
-pub const CHANNELS: u8 = 1;
+/// Canais do pipeline de áudio (mono) — mesma fonte do wire format.
+pub const CHANNELS: u8 = crate::protocol::audio::CHANNELS;
 
 /// Duração do frame de áudio em ms (10 ms = 480 amostras a 48 kHz).
 pub const FRAME_MS: u16 = 10;
@@ -544,7 +544,14 @@ pub async fn receive_frames(
             continue;
         };
 
-        if header.codec != AudioCodec::Pcm16 || header.channels != CHANNELS {
+        // `channels` já foi validado no `decode`. Aqui só o codec: enquanto a
+        // sessão não negocia Opus, um frame Opus é descartado e contabilizado
+        // como malformed — inserir zeros aqui criaria o buraco negro (o
+        // usuário ouviria silêncio no lugar do áudio perdido).
+        if header.codec != AudioCodec::Pcm16 {
+            if let Ok(mut guard) = buffer.lock() {
+                guard.note_malformed();
+            }
             continue;
         }
 

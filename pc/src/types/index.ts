@@ -37,6 +37,8 @@ export interface JitterMetrics {
   receivedFps: number;
   /** Datagramas descartados por virem de um IP sem sessão de controle. */
   rejected: number;
+  /** Datagramas descartados por header inválido ou codec não aceito. */
+  malformed: number;
 }
 
 export interface AudioDevice {

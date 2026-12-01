@@ -26,6 +26,7 @@ const EMPTY_STATS: ServerStats = {
     resyncs: 0,
     receivedFps: 0,
     rejected: 0,
+    malformed: 0,
   },
   fps: 0,
   lossPct: 0,
