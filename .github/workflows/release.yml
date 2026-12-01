@@ -135,7 +135,8 @@ jobs:
           # compileSdk do projeto é 35: instalar o 34 quebrava o build.
           # NDK + cmake: o APK carrega o libopus compilado de
           # `mobile/third_party/opus` (mesmas versões pinadas no build.gradle).
-          packages: platforms;android-${{ env.ANDROID_SDK }} build-tools;${{ env.ANDROID_SDK }}.0.0 platform-tools "ndk;27.2.12479018" "cmake;3.22.1"
+          # Sem aspas internas no nome do pacote (ver job android do CI).
+          packages: platforms;android-${{ env.ANDROID_SDK }} build-tools;${{ env.ANDROID_SDK }}.0.0 platform-tools ndk;27.2.12479018 cmake;3.22.1
           accept-android-sdk-licenses: true
 
       # O cache do Gradle vem do setup-java (cache: gradle), que já cobre
