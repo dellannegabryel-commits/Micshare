@@ -369,6 +369,37 @@ mod tests {
     }
 
     #[test]
+    fn opus_decodifica_o_fixture_vindo_do_jni_android() {
+        // Fixture gerado pelo MESMO caminho C que o app usa:
+        // `mobile/app/src/main/cpp/opus_jni.c` (opus_encode 48k mono, 24 kbit/s,
+        // complexidade 5, VoIP), rodado numa JVM. Formato: 5 × [u16 BE
+        // len][pacote]. Prova a interoperabilidade entre as pontas sem aparelho.
+        const FIXTURE: &[u8] = include_bytes!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/opus-jni-10ms.bin"
+        ));
+        let mut decoder = Decoder::new(SAMPLE_RATE, Channels::Mono).unwrap();
+        let mut out = [0_i16; FRAME_SAMPLES];
+
+        let mut rest = FIXTURE;
+        let mut pacotes = 0;
+        while rest.len() >= 2 {
+            let len = u16::from_be_bytes([rest[0], rest[1]]) as usize;
+            assert!(rest.len() >= 2 + len, "fixture truncado");
+            let packet = &rest[2..2 + len];
+            decode_frame(&mut decoder, packet, &mut out)
+                .unwrap_or_else(|err| panic!("pacote {pacotes} inválido: {err}"));
+            assert!(
+                out.iter().any(|sample| *sample != 0),
+                "pacote {pacotes} decodificou silêncio"
+            );
+            rest = &rest[2 + len..];
+            pacotes += 1;
+        }
+        assert_eq!(pacotes, 5, "o fixture tem cinco pacotes de 10 ms");
+    }
+
+    #[test]
     fn sessoes_empilham_e_sao_revogadas_por_ip() {
         let ip = IpAddr::V4(std::net::Ipv4Addr::LOCALHOST);
         let codecs = SessionCodecs::default();

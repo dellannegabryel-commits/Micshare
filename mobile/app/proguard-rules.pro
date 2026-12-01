@@ -19,3 +19,9 @@
 # If you keep the line number information, uncomment this to
 # hide the original source file name.
 #-renamesourcefileattribute SourceFile
+# JNI: os nomes de método de OpusEncoder são resolvidos pelo símbolo C
+# (Java_com_micshare_audio_OpusEncoder_nativeEncode). Renomeá-los com R8 dá
+# UnsatisfiedLinkError em runtime — silencioso até o probe rodar.
+-keepclasseswithmembernames class com.micshare.audio.OpusEncoder {
+    native <methods>;
+}

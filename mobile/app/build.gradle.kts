@@ -21,6 +21,25 @@ android {
         vectorDrawables {
             useSupportLibrary = true
         }
+
+        // ABIs do libopus embutido. x86_64 existe para o probe rodar no
+        // emulador/x86 (e falhar limpo, sem Opus no seletor, onde faltar);
+        // x86 de 32 bits fica de fora — descontinuado na Play e inútil aqui.
+        ndk {
+            abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64")
+        }
+    }
+
+    // Pin explícito: o CI instala exatamente esta versão (`.github/workflows`),
+    // então um runner sem ela falha na setup em vez de baixar surpresa.
+    ndkVersion = "27.2.12479018"
+
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/CMakeLists.txt")
+            version = "3.22.1"
+            buildType = "RelWithDebInfo"
+        }
     }
 
     signingConfigs {
