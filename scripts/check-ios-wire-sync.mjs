@@ -20,7 +20,13 @@ const app = join(repo, 'ios/Sources/Micshare/Protocol');
 const wire = join(repo, 'ios/wire-tests/Sources/MicshareWire');
 
 // Arquivos que DEVEM ser idênticos (mesmo byte, mesmo comentário).
-const compartilhados = ['Protocol.swift', 'AudioFrame.swift', 'ControlMessage.swift', 'Discovery.swift'];
+const compartilhados = [
+  'Protocol.swift',
+  'AudioFrame.swift',
+  'ControlMessage.swift',
+  'Discovery.swift',
+  'OpusPacket.swift',
+];
 
 /** O header do pacote difere só pelo nome do módulo/destinatário. */
 function normaliza(texto) {
