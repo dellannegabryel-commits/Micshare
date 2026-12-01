@@ -41,8 +41,9 @@ jobs:
       # Dependências de sistema do Tauri no Linux (glib/gtk/webkit) e do cpal
       # (ALSA): sem elas os build scripts de `glib-sys`/`alsa-sys` falham e o
       # job morre antes do clippy.
+      # `cmake` é do crate `opus`: o build `bundled` compila o libopus em C.
       # Lista oficial do Tauri 2 (Debian/Ubuntu) + `libasound2-dev` (cpal).
-      - name: Dependências de sistema (Tauri + ALSA)
+      - name: Dependências de sistema (Tauri + ALSA + cmake)
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
@@ -54,6 +55,7 @@ jobs:
             librsvg2-dev \
             libasound2-dev \
             libudev-dev \
+            cmake \
             patchelf
       - working-directory: pc/src-tauri
         run: cargo fmt --check
@@ -89,9 +91,36 @@ jobs:
           cache: gradle
       - uses: android-actions/setup-android@v3
         with:
-          packages: platforms;android-${{ env.ANDROID_SDK }} build-tools;${{ env.ANDROID_SDK }}.0.0 platform-tools
+          # NDK + cmake: o app compila o libopus vendorizado
+          # (`mobile/third_party/opus`) via `externalNativeBuild`.
+          # `:app:test` não roda o CMake, mas o mesmo runner do release precisa
+          # das versões pinadas em `app/build.gradle.kts`.
+          packages: platforms;android-${{ env.ANDROID_SDK }} build-tools;${{ env.ANDROID_SDK }}.0.0 platform-tools "ndk;27.2.12479018" "cmake;3.22.1"
           accept-android-sdk-licenses: true
       - working-directory: mobile
         run: chmod +x gradlew
       - working-directory: mobile
         run: ./gradlew :app:test --no-daemon
+      # Compila o libopus vendorizado para as ABIs do app. `:app:test` não roda
+      # o CMake, então sem este passo um CMakeLists quebrado só apareceria no
+      # release — exatamente o pior lugar para descobrir isso.
+      - working-directory: mobile
+        run: ./gradlew :app:externalNativeBuildDebug --no-daemon
+
+  ios:
+    name: iOS (wire contract)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      # `ios/wire-tests` é Foundation-only por decisão do projeto: o contrato do
+      # wire format é testável sem macOS. O target do app (AVFoundation/Network)
+      # continua exigindo Mac para compilar — ver ios/README.md.
+      - uses: swift-actions/setup-swift@v2
+        with:
+          swift-version: '6.0'
+      - name: Cópias do wire iOS em sincronia
+        run: node scripts/check-ios-wire-sync.mjs
+      - name: Testes do wire
+        working-directory: ios/wire-tests
+        run: swift test
