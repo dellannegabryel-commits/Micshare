@@ -33,8 +33,20 @@ object Protocol {
     /** Codec PCM 16-bit little-endian. */
     const val CODEC_PCM16 = "pcm16"
 
-    /** Codec Opus (Fase 2). */
+    /** Codec Opus: 48 kHz mono, 10 ms por pacote (`codec = 1` no header). */
     const val CODEC_OPUS = "opus"
+
+    /** Bitrate Opus do protocolo (24 kbit/s, `docs/arquitetura.md` §3.4). */
+    const val OPUS_BITRATE = 24_000
+
+    /** Complexidade do encoder (5 = equilíbrio CPU/qualidade em VoIP). */
+    const val OPUS_COMPLEXITY = 5
+
+    /** `OPUS_APPLICATION_VOIP` (libopus). */
+    const val OPUS_APPLICATION_VOIP = 2048
+
+    /** Maior pacote Opus aceito (RFC 6716: 1275 B + folga do buffer). */
+    const val OPUS_MAX_PACKET = 1276
 
     /** Versão do protocolo. */
     const val VERSION = 1
