@@ -175,8 +175,8 @@ mod tests {
 
         // Round-trip: o PC novo sempre escreve `codecs` (Encode Defaults), e um
         // PC antigo descarta o campo desconhecido sem erro.
-        let reparsed: CtrlMessage = serde_json::from_str(&serde_json::to_string(&msg).unwrap())
-            .unwrap();
+        let reparsed: CtrlMessage =
+            serde_json::from_str(&serde_json::to_string(&msg).unwrap()).unwrap();
         assert_eq!(reparsed, msg);
     }
 
