@@ -66,12 +66,17 @@ enum ControlMessage {
                             muted: object["muted"] as? Bool ?? false,
                             volume: object["volume"] as? Float ?? 1)
         case "stats":
-            return .stats(lossPct: object["lossPct"] as? Float ?? 0,
-                          bufferMs: UInt32(object["bufferMs"] as? Int ?? 0),
-                          seqGaps: UInt32(object["seqGaps"] as? Int ?? 0),
-                          reconnects: UInt32(object["reconnects"] as? Int ?? 0),
-                          latencyMs: object["latencyMs"] as? Double ?? 0,
-                          latencyP95Ms: object["latencyP95Ms"] as? Double ?? 0)
+            // Expressões separadas: um único return com seis casts aninhados
+            // estoura o type-checker do Swift 6.0 (o CI falha, o 6.4 passa).
+            let lossPct = object["lossPct"] as? Float ?? 0
+            let bufferMs = UInt32(object["bufferMs"] as? Int ?? 0)
+            let seqGaps = UInt32(object["seqGaps"] as? Int ?? 0)
+            let reconnects = UInt32(object["reconnects"] as? Int ?? 0)
+            let latencyMs = object["latencyMs"] as? Double ?? 0
+            let latencyP95Ms = object["latencyP95Ms"] as? Double ?? 0
+            return .stats(lossPct: lossPct, bufferMs: bufferMs, seqGaps: seqGaps,
+                          reconnects: reconnects, latencyMs: latencyMs,
+                          latencyP95Ms: latencyP95Ms)
         case "pong":
             guard let id = object["id"] as? Int, let t0 = object["t0Ms"] as? Double,
                   let t1 = object["t1Ms"] as? Double else { return nil }
