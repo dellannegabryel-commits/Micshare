@@ -38,13 +38,15 @@ class OpusEncoder(
     /** Amostras por frame de 10 ms na taxa configurada (480 a 48 kHz). */
     private val amostrasPorFrame = sampleRate * Protocol.FRAME_MS / 1000
 
-    fun open(): Boolean = try {
-        if (handle != 0L) return true
-        handle = nativeCreate(sampleRate, channels, OPUS_APP_VOIP, bitrate, complexity)
-        handle != 0L
-    } catch (t: Throwable) {
-        handle = 0L
-        false
+    fun open(): Boolean {
+        if (isOpen) return true
+        return try {
+            handle = nativeCreate(sampleRate, channels, OPUS_APP_VOIP, bitrate, complexity)
+            handle != 0L
+        } catch (t: Throwable) {
+            handle = 0L
+            false
+        }
     }
 
     /**

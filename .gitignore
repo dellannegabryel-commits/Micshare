@@ -58,3 +58,6 @@ mobile/local.properties
 # mobile/gradle.properties e versionado de proposito: sem android.useAndroidX=true
 # o build Android falha em qualquer maquina limpa (inclusive no CI).
 # As chaves de assinatura NAO ficam aqui: o CI as injeta em tempo de build.
+
+# Output do build nativo (NDK/CMake): regenerável, não pertence ao repo
+mobile/app/.cxx/

@@ -20,6 +20,10 @@ data class StreamingStatus(
     val error: String? = null,
     /** Frames enviados no último segundo (FPS rolante). */
     val framesPerSecond: Int = 0,
+    /** Codec realmente em uso no ar (`pcm16`/`opus`) — não a preferência pedida. */
+    val codec: String = Protocol.CODEC_PCM16,
+    /** `true` se o app pediu Opus e teve de cair para PCM durante a stream. */
+    val codecFallback: Boolean = false,
 ) {
     /** Alias para compatibilidade com nomenclatura curta. */
     val fps: Int get() = framesPerSecond
