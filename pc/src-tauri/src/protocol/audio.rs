@@ -42,10 +42,11 @@ pub const FLAG_SILENCE: u8 = 0b0000_0001;
 pub const FLAG_MUTED: u8 = 0b0000_0010;
 
 /// Codec do payload.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum AudioCodec {
-    /// PCM 16-bit little-endian (MVP).
+    /// PCM 16-bit little-endian (MVP) — o piso do protocolo.
+    #[default]
     Pcm16 = 0,
     /// Opus 48 kHz mono, pacote de 10 ms (fase 8).
     Opus = 1,

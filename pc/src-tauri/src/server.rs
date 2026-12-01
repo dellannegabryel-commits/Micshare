@@ -141,6 +141,7 @@ impl Server {
             control.remote_gain(),
             control.allowed_sources(),
             Some(Arc::clone(&latency)),
+            control.codec_cell(),
         )
         .await
         {

@@ -127,6 +127,8 @@ pub struct ControlServer {
     remote_gain: Arc<crate::audio::RemoteGain>,
     /// IPs autorizados a enviar áudio (preenchido no `hello`).
     allowed: Arc<crate::audio::AllowedSources>,
+    /// Codec negociado por IP (preenchido no `hello`), lido pelo ingest.
+    codecs: Arc<crate::audio::SessionCodecs>,
     /// Offset entre o relógio do celular e o do PC (publicado no `ping`).
     offset: Arc<crate::audio::ClockOffset>,
 }
@@ -146,6 +148,7 @@ impl ControlServer {
             session_listener: RwLock::new(None),
             remote_gain: Arc::new(crate::audio::RemoteGain::new()),
             allowed: Arc::new(crate::audio::AllowedSources::default()),
+            codecs: Arc::new(crate::audio::SessionCodecs::default()),
             offset: Arc::new(crate::audio::ClockOffset::default()),
         })
     }
@@ -160,6 +163,12 @@ impl ControlServer {
     #[must_use]
     pub fn allowed_sources(&self) -> Arc<crate::audio::AllowedSources> {
         Arc::clone(&self.allowed)
+    }
+
+    /// Codec vigente por sessão, compartilhado com o pipeline de ingest.
+    #[must_use]
+    pub fn codec_cell(&self) -> Arc<crate::audio::SessionCodecs> {
+        Arc::clone(&self.codecs)
     }
 
     /// Offset entre o relógio do celular e o do PC, compartilhado com o
@@ -229,6 +238,7 @@ impl ControlServer {
         for entry in entries {
             let _ = entry.tx.send(CtrlMessage::Bye);
             self.allowed.revoke(entry.addr);
+            self.codecs.revoke(entry.addr);
         }
         self.sessions.write().await.clear();
     }
@@ -393,6 +403,10 @@ impl ControlServer {
                     // Só o IP com sessão de controle envia áudio: sem isso,
                     // qualquer host da LAN injeta ruído no microfone do usuário.
                     self.allowed.allow(peer_ip);
+                    // A célula de codec tem a mesma lifecycle da allowlist: o
+                    // ingest só aceita o codec concedido aqui.
+                    self.codecs
+                        .allow(peer_ip, crate::audio::codec_from_str(negotiated));
 
                     // Avisa ANTES do `welcome`: o celular só começa a
                     // transmitir depois de recebê-lo, e o listener esvazia o
@@ -473,6 +487,7 @@ impl ControlServer {
             // passa a ser descartado no ingest.
             if let Some(entry) = removed {
                 self.allowed.revoke(entry.addr);
+                self.codecs.revoke(entry.addr);
             }
             eprintln!("[controle] sessão {id} encerrada");
             let remaining = self.sessions.read().await.len();
