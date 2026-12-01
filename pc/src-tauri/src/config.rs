@@ -4,11 +4,10 @@ use serde::{Deserialize, Serialize};
 
 /// Configuração serializável, espelhando `ServerConfig` no frontend.
 ///
-/// O codec do payload de áudio é fixo em PCM s16le (16 bytes de header +
-/// payload little-endian). A negociação de Opus foi removida: o receptor
-/// (`audio::receive_frames`) aceita apenas PCM e descarta o resto. O byte
-/// `codec` do header (0 = PCM, 1 = Opus) permanece reservado no wire format
-/// para uma futura fase — ver `protocol::audio::AudioCodec`.
+/// `codec` é a **preferência do operador** para as sessões novas: o PC só a
+/// concede se o libopus embutido passar no autoteste (`audio::codec::self_test`)
+/// **e** o celular declarar o codec no `hello.codecs`. Caso contrário a sessão
+/// abre em PCM, que é o piso do protocolo — ver `protocol::audio::AudioCodec`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ServerConfig {
@@ -20,6 +19,13 @@ pub struct ServerConfig {
     pub device_substring: Option<String>,
     /// Nome anunciado no beacon; `None` = usa o hostname do PC.
     pub name: Option<String>,
+    /// Codec preferido nas sessões novas (`pcm16` ou `opus`).
+    #[serde(default = "default_codec")]
+    pub codec: String,
+}
+
+fn default_codec() -> String {
+    crate::protocol::ctrl::CODEC_PCM16.to_owned()
 }
 
 impl Default for ServerConfig {
@@ -29,6 +35,7 @@ impl Default for ServerConfig {
             ctrl_port: crate::protocol::CONTROL_PORT,
             device_substring: None,
             name: None,
+            codec: default_codec(),
         }
     }
 }

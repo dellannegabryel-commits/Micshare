@@ -27,6 +27,9 @@ const EMPTY_STATS: ServerStats = {
     receivedFps: 0,
     rejected: 0,
     malformed: 0,
+    wrongCodec: 0,
+    decodeErrors: 0,
+    codecTransitions: 0,
   },
   fps: 0,
   lossPct: 0,
@@ -36,6 +39,10 @@ const EMPTY_STATS: ServerStats = {
   reconnects: 0,
   latencyMs: 0,
   latencyP95Ms: 0,
+  codecAllowed: ['pcm16'],
+  codecConfigured: 'pcm16',
+  codecReason: '',
+  codecSessions: [],
 };
 
 const DEFAULT_CONFIG: ServerConfig = {
@@ -43,6 +50,7 @@ const DEFAULT_CONFIG: ServerConfig = {
   ctrlPort: 41236,
   deviceSubstring: null,
   name: null,
+  codec: 'pcm16',
 };
 
 /**
@@ -357,6 +365,24 @@ export function useServer() {
     }
   }, [addLog]);
 
+  /**
+   * Muda o codec permitido nas sessões. O backend só aceita o que o autoteste
+   * do libopus provou; se recusar, o erro volta aqui (e a UI não mostra um
+   * codec que não funciona).
+   */
+  const setCodec = useCallback(async (codec: string) => {
+    try {
+      const aplicado = await invoke<string>('set_codec', { codec });
+      setStats(prev => ({ ...prev, codecConfigured: aplicado }));
+      addLog('info', `Codec permitido: ${aplicado}`);
+    } catch (e) {
+      const err = toCommandError(e, 'Falha ao trocar o codec');
+      setError(err);
+      addLog('error', `[${err.code}] ${err.message}`);
+      throw e;
+    }
+  }, [addLog]);
+
   const refreshDevices = useCallback(async () => {
     try {
       const list = await invoke<AudioDevice[]>('list_output_devices');
@@ -390,6 +416,7 @@ export function useServer() {
     setMute,
     setVolume,
     setActiveSink,
+    setCodec,
     clearLogs,
   };
 }
