@@ -55,7 +55,7 @@ Três canais independentes, cada um com o transporte que a sua garantia exige:
 ### 3.1 Formato no PoC
 PCM 16-bit little-endian, mono, 48 kHz, blocos de **10 ms** (480 amostras = 960 B).
 
-**Δ correção do briefing:** blocos de 20 ms em PCM 48 kHz mono dariam 1920 B de payload; com header, o datagrama passa de 1900 B e **estoura o MTU de 1472 B útil**, gerando fragmentação IP — exatamente o pior caso em Wi-Fi (basta 1 fragmento perdido para descartar o frame inteiro, e a latência de reordenação explode). Com 10 ms o datagrama fica em 976 B. Quando o consumo de banda importar, Opus a 20 ms resolve (~100 B/frame, ver §3.4).
+**Δ correção do briefing:** blocos de 20 ms em PCM 48 kHz mono dariam 1920 B de payload; com header, o datagrama passa de 1900 B e **estoura o MTU de 1472 B útil**, gerando fragmentação IP — exatamente o pior caso em Wi-Fi (basta 1 fragmento perdido para descartar o frame inteiro, e a latência de reordenação explode). Com 10 ms o datagrama fica em 976 B. Quando o consumo de banda importa, Opus resolve (~30 B/frame, ver §3.4).
 
 ### 3.2 Header (16 B, big-endian)
 
@@ -70,14 +70,17 @@ PCM 16-bit little-endian, mono, 48 kHz, blocos de **10 ms** (480 amostras = 960 
 | 14 | 1 | `channels` = 1 | |
 | 15 | 1 | `codec` | 0 = PCM s16le, 1 = Opus |
 
-Regra de validação no receptor, antes de qualquer decode: `len === 16 + payloadLen`, `magic` ok, `version === 1`, `payloadLen` entre 2 e 1472. Falha → incrementa contador e descarta. Sem isso um pacote arbitrário na porta entra no buffer de reprodução.
+Regra de validação no receptor, antes de qualquer decode: `len === 16 + payloadLen`, `magic` ok, `version === 1`, `payloadLen` entre 1 e 1472, `channels === 1` e `codec ∈ {0,1}`. Falha → incrementa contador e descarta. Sem isso um pacote arbitrário na porta entra no buffer de reprodução — e um codec desconhecido virando PCM entregaria bytes estrangeiros como áudio válido. Nenhum descarte injeta silêncio no buffer: silêncio no lugar de áudio perdido é o buraco negro que a negociação evitou na v0.5.
 
 ### 3.3 Janela de transmissão
 O celular captura em blocos de 10 ms e envia **imediatamente**, sem agrupamento, sem retransmissão, sem retry. `seq` monotônico por sessão. Backpressure não existe (UDP); se o Wi-Fi estiver saturado, o kernel drops e o receptor vê gap — comportamento desejado.
 
 ### 3.4 Codec
-- **MVP (Fase 1–2):** PCM s16le. Zero CPU, zero dependência nativa de encoder, latência mínima. Banda: 768 kbit/s. Aceitável em LAN 5 GHz.
-- **Quando ligar Opus:** ao suportar 2.4 GHz congestionado ou múltiplos clientes. `codec=1` já está no header, então é troca de payload sem mudança de protocolo. Alvo: Opus 48 kHz mono, 24 kbit/s, frame 20 ms, complexidade 5, `OPUS_APPLICATION_VOIP`, sem FEC no MVP (FEC adiciona ~1 frame de latência).
+- **Padrão:** PCM s16le 48 kHz mono, 10 ms, 768 kbit/s. Zero CPU, latência mínima, aceitável em LAN 5 GHz.
+- **Opus (fase 8, implementado):** 48 kHz mono, **24 kbit/s**, **10 ms** por pacote, complexidade 5, `OPUS_APPLICATION_VOIP`, sem FEC (FEC custaria ~1 frame de latência extra). Banda medida no ar: **38,6 kbit/s** (24 kbit/s + 16 B de header a 100 frames/s + UDP/IP) contra 784 kbit/s do PCM.
+- **Δ decisão: 10 ms em vez dos 20 ms do plano original.** Todo o pipeline do PC é geometria de 10 ms (`FRAME_SAMPLES = 480`, alvo adaptativo de 2–8 frames, `MAX_PLC_FRAMES = 3`, filtro de outlier em `4 × frame_ms`, `mono_buf` do sink). Com pacote de 10 ms o decoder devolve exatamente 480 amostras e **nada** disso muda; com 20 ms seria preciso tornar a geometria por sessão e re-tunar PLC/alvo, pagando +5 ms de latência algorítmica por ~15% de banda. O custo é ~1–3 kbit/s de overhead extra por frame, e ele é medido, não estimado.
+- **Encoders por plataforma:** Android = libopus 1.6.1 vendorizado (`mobile/third_party/opus`) compilado pelo NDK, com wrapper JNI de quatro exports; iOS = `kAudioFormatOpus` do AudioToolbox via `AVAudioConverter`. O PC usa o mesmo libopus 1.6.1 pelo crate `opus`. O encoder da plataforma Android foi descartado: o `C2SoftOpusEnc` da AOSP fixa 20 ms (`DEFAULT_FRAME_DURATION_MS`, sem chave de frame-duration no `IntfImpl`), usa `OPUS_APPLICATION_AUDIO`, complexidade default 10 e emite buffers `BUFFER_FLAG_CODEC_CONFIG` (OpusHead/OpusTags) que precisam ser descartados.
+- **Gate do seletor:** um codec só aparece como opção depois de **codificar/decodificar de verdade** naquele aparelho/build (probe). Declarar suporte não conta.
 
 ## 4. Jitter buffer e perda
 
@@ -92,6 +95,14 @@ Parâmetros:
 - Mudança de `seq` para trás (reordenação tardia) com frame mais velho que a posição de leitura → descarta.
 
 ### PLC (perda de pacote) — v0.5.0
+
+> **Opus (v0.6.0):** nada aqui muda. Como cada pacote Opus decodifica em
+> exatamente 480 amostras, o `plc_left = gap_frames × frame_samples`, o limite
+> de 3 frames e a rampa de 64 amostras continuam valendo. O PLC segue sendo
+> silêncio com fade, não a concealed-frame do libopus (`decode(None)`), que fica
+> de fora até medir-se que o fade é audivelmente pior que o PLC nativo. Um frame
+> **mutado** continua sendo decodificado e só depois zerado — pular o decode
+> dessincronizaria o preditor do codec e o áudio seguinte sairia distorcido.
 
 Uma lacuna de sequência não pode virar clique: o degrau entre o último sample
 real e o silêncio do PLC é audível num microfone. O algoritmo real:
@@ -122,7 +133,8 @@ Mensagens JSON, uma por frame de texto. `t` é o discriminador.
 
 Cliente → servidor:
 ```json
-{"t":"hello","v":1,"token":"","sampleRate":48000,"channels":1,"codec":"pcm16","frameMs":10}
+{"t":"hello","v":1,"token":"","sampleRate":48000,"channels":1,"codec":"opus","frameMs":10,"codecs":["pcm16","opus"]}
+{"t":"codec","codec":"pcm16"}
 {"t":"mute","value":true}
 {"t":"volume","value":1.2}
 {"t":"ping","id":7,"t0Ms":1000.5,"offsetMs":-250.25}
@@ -130,7 +142,8 @@ Cliente → servidor:
 ```
 Servidor → cliente:
 ```json
-{"t":"welcome","sessionId":"c1f0","audioPort":41235,"targetBufferMs":30,"muted":false,"volume":1.0}
+{"t":"welcome","sessionId":"c1f0","audioPort":41235,"targetBufferMs":30,"codec":"opus","muted":false,"volume":1.0}
+{"t":"codec","codec":"pcm16"}
 {"t":"stats","lossPct":0.4,"bufferMs":32,"seqGaps":12,"reconnects":0,"latencyMs":8.4,"latencyP95Ms":14.2}
 {"t":"pong","id":7,"t0Ms":1000.5,"t1Ms":1008.9}
 {"t":"error","code":"bad_message","message":"mensagem inválida"}
@@ -138,6 +151,9 @@ Servidor → cliente:
 
 Regras:
 - `hello` é aceito sem validação de token (sem pareamento no MVP); servidor responde com `welcome` contendo `sessionId`, `muted` e `volume` (o celular ressincroniza o slider depois de uma reconexão). O áudio UDP **só** é aceito do IP com sessão de controle aberta (§10).
+- **Codec:** `hello.codec` é a preferência do cliente e `hello.codecs` é a lista de codecs que ele **comprovou neste aparelho/build** (o `CodecProbe` do Android/iOS codifica ~50 frames sintéticos e exige mono + exatamente 10 ms em cada um; o PC roda o autoteste do libopus na subida do servidor). O servidor só concede Opus se os três portões passarem — operador permitindo, probe do PC aprovado, codec declarado pelo cliente — e o `welcome.codec` é **vinculante**: o celular codifica o que o PC respondeu, nunca o que o usuário pediu. Recusa vem explícita como `error: codec_unavailable`, não como silêncio.
+- **Re-negociação a quente:** a mensagem `codec` troca o codec com a sessão rodando — o PC quando o operador muda a configuração, o celular quando o encoder local falha no meio da stream. Só é enviada a pares que declararam `codecs` no `hello` (cliente antigo não conhece o `t`). No PC, cada troca incrementa a `generation` da sessão e o ingest recria o decoder; há uma janela curta (`CODEC_TRANSITION_FRAMES`) para aceitar os frames do codec anterior que ainda estão em voo, e depois disso frame com codec errado é descartado e contabilizado.
+- Compatibilidade: `codecs` é `#[serde(default)]` e `welcome` não ganhou campo nenhum (o parse do iOS é estrito). Celular velho + PC novo = PCM; celular novo + PC velho = PCM, porque o celular obedece o `welcome`.
 - `volume` é clampado em `[0, 4]` no servidor e aplicado como ganho fixo no **ingest** (`RemoteGain`), junto com o mute. O ganho local do PC é aplicado no callback do sink; os dois se multiplicam.
 - `ping`/`pong` medem a latência de rede: o celular calcula `rtt` e o offset entre os relógios e devolve o offset no ping seguinte; o PC mede `capture → chegada` e publica mediana e p95 em `stats`. Ver `docs/latencia.md` (Método B).
 - `stats` a 1 Hz, usado pelo app para mostrar perda/buffer/latência (diagnóstico visível para o usuário, não telemetria).
@@ -175,16 +191,18 @@ Detalhes que quebram na prática:
 
 ## 8. Orçamento de latência
 
-| Etapa | Latência |
-|---|---|
-| Captura (bloco de 10 ms) | 10 ms |
-| Encode + envio JSI/UDP | 1–3 ms |
-| Wi-Fi (5 GHz, RSSI > −60 dBm) | 3–15 ms |
-| Jitter buffer | 30–50 ms |
-| Decode + aplicação de volume | 1–2 ms |
-| Buffer do sink (PortAudio) | 10–20 ms |
-| VB-CABLE | 10–30 ms |
-| **Total** | **65–130 ms** |
+| Etapa | PCM | Opus |
+|---|---|---|
+| Captura (bloco de 10 ms) | 10 ms | 10 ms |
+| Encode + envio UDP | 1–3 ms | ~0,3–1 ms (libopus 1.6.1, complexidade 5, mono 48 kHz) |
+| Wi-Fi (5 GHz, RSSI > −60 dBm) | 3–15 ms | 3–15 ms (datagrama ~46 B em vez de 976 B) |
+| Jitter buffer | 30–50 ms | 30–50 ms (geometria idêntica: cada pacote vira 480 amostras) |
+| Decode + aplicação de volume | 0 (já é PCM) | ~0,2–1 ms |
+| Buffer do sink (cpal) | 10–20 ms | 10–20 ms |
+| VB-CABLE | 10–30 ms | 10–30 ms |
+| **Total** | **65–130 ms** | **65–132 ms** |
+
+A latência **algorítmica** não muda entre codecs porque o frame continua de 10 ms — é a razão pela qual Opus foi escolhido em 10 ms e não em 20 ms (§3.4). O que muda é banda: 784 kbit/s → 38,6 kbit/s medidos. O risco novo do Opus é de CPU/jitter de codificação no celular, não de lookahead.
 
 Meta do MVP: **< 150 ms** medido pela metodologia da Sprint 1. Referência: AirPods ficam em ~150 ms e são considerados usáveis para fala.
 
@@ -204,7 +222,7 @@ Micshare/
 │   │   └── types/
 │   └── src-tauri/            # Rust backend
 │       ├── src/
-│       │   ├── audio/            # jitter.rs, sink.rs, latency.rs, mod.rs
+│       │   ├── audio/            # jitter.rs, sink.rs, latency.rs, codec.rs (probe+célula), mod.rs
 │       │   ├── control/mod.rs    # WebSocket control server
 │       │   ├── discovery/mod.rs  # UDP beacon sender/listener
 │       │   ├── protocol/mod.rs   # Binary protocol (AudioFrameHeader, CtrlMessage)
@@ -212,24 +230,32 @@ Micshare/
 │       │   ├── commands.rs       # Tauri commands
 │       │   ├── lib.rs            # Library entry point
 │       │   └── main.rs           # App entry point
-│       ├── examples/         # serve, devices, hot_swap, lossy_client
+│       ├── examples/         # serve, devices, hot_swap, lossy_client (--codec opus)
+│       ├── tests/              # audio/control/discovery + fixtures/opus-jni-10ms.bin
 │       ├── tauri.conf.json       # Tauri config
-│       └── Cargo.toml            # Rust dependencies
+│       └── Cargo.toml            # Rust dependencies (inclui `opus`, libopus embutido)
 ├── mobile/                   # cliente Android nativo (Kotlin + Jetpack Compose)
+│   ├── third_party/opus/       # libopus 1.6.1 vendorizado (podado) + UPSTREAM.md
 │   └── app/src/main/java/com/micshare/
-│       ├── audio/                 # AudioRecord + AudioCaptureService (foreground), TestTone
+│       ├── audio/                 # AudioRecord + AudioCaptureService, TestTone, OpusEncoder (JNI), OpusPacket, CodecProbe, CodecPlan
 │       ├── network/               # AudioSender (UDP), ControlClient (WS), BeaconListener, LatencyProbe
 │       ├── protocol/              # header e mensagens de controle (espelho do Rust)
 │       ├── ui/                    # Compose: MainScreen, DiscoverySection, SessionSection
 │       └── viewmodel/             # MainViewModel (descoberta → sessão → streaming)
-└── scripts/                  # set-version.mjs, generate-icons.py, onset-diff.py, install-vbcable.ps1
+├── ios/                      # cliente iOS (Swift, build por xtool)
+│   ├── Sources/Micshare/       # Audio (AVAudioEngine + OpusEncoder nativo), Network, Protocol, Session, UI
+│   └── wire-tests/             # pacote Foundation-only: contrato do wire testável no Linux
+└── scripts/                  # set-version.mjs, generate-icons.py, onset-diff.py, install-vbcable.ps1, check-ios-wire-sync.mjs
 ```
 
-O wire format tem **duas** implementações, Rust e Kotlin, e o contrato entre
-elas é fixado por testes (`pc/src-tauri/src/protocol/audio.rs` e
-`mobile/app/src/test/.../ProtocolContractTest.kt`). A terceira cópia em
-TypeScript foi removida na v0.5.0: ela não era importada por ninguém e só
-testava a si mesma.
+O wire format tem **três** implementações — Rust, Kotlin e Swift — e o contrato
+entre elas é fixado por testes (`pc/src-tauri/src/protocol/audio.rs`,
+`mobile/app/src/test/.../ProtocolContractTest.kt` e
+`ios/wire-tests/Tests/MicshareWireTests/`). A quarta cópia em TypeScript foi
+removida na v0.5.0: ela não era importada por ninguém e só testava a si mesma.
+No iOS o código de wire existe em duas cópias idênticas (o target do app e o
+pacote testável no Linux) porque `Sources/Micshare` importa AVFoundation/Network;
+`scripts/check-ios-wire-sync.mjs` falha no CI se elas divergirem.
 
 `pc/` é o servidor principal: `npm --prefix pc run tauri:dev` para desenvolvimento, `npm --prefix pc run tauri:build` gera instaladores MSI/NSIS.
 Não começamos por UI: a UI de um app de áudio é uma tela com 3 controles, o risco está no áudio.
@@ -287,6 +313,10 @@ No MVP:
 | `naudiodon2` (PortAudio) para saída | `node-speaker` (sugerido no briefing) | `node-speaker` está sem manutenção e não tem prebuild para Node 24 → obriga toolchain MSVC. `naudiodon2` é fork mantido, com seleção de dispositivo por índice/nome |
 | Escolha de dispositivo por nome parcial | assumir dispositivo padrão | sem escolher `CABLE Input` não existe integração com Discord |
 | PCM s16le 10 ms no PoC | Opus desde o início | Opus exige lib nativa (addon no RN); no PoC queremos isolar variável. Header já prevê `codec` |
+| libopus via NDK no Android | `MediaCodec` com `audio/opus` | o encoder da plataforma (AOSP `C2SoftOpusEnc`) fixa 20 ms sem chave de frame-duration, usa `OPUS_APPLICATION_AUDIO`, complexidade default 10 e emite buffers CSD (OpusHead/OpusTags) — nada configurável pela API. Com o C embutido o app controla 10 ms/VOIP/24 kbit/s e usa a mesma versão que o PC decodifica |
+| iOS com `kAudioFormatOpus` do AudioToolbox | vendorizar libopus como target C | a Apple já expõe encoder Opus (`AVAudioConverter`, `mFramesPerPacket` configurável), então o caminho nativo custa ~120 linhas de Swift e nenhum risco de build/xtool. A duração de 10 ms não é documentada: por isso o probe valida, e sem prova Opus não aparece no seletor |
+| Opus em 10 ms | 20 ms (como o plano original pedia) | 10 ms mantém intacta toda a geometria do jitter buffer, do PLC e do sink; 20 ms exigiria torná-la por sessão, custando +5 ms de latência algorítmica por ~15% de banda |
+| Snapshot vendorizado de libopus | git submodule | os `actions/checkout` do CI rodam sem submodules; um clone sem inicialização buildaria uma árvore quebrada em silêncio |
 | WebSocket JSON para controle | TCP cru com framing próprio | reconexão, ping/pong e browser-debugging de graça; tráfego é ~10 msg/s |
 | Beacon UDP primário | mDNS | ver §2; menos dependência nativa no app |
 | CLI antes de UI | Electron/Tauri desde já | ver §9 |
@@ -306,7 +336,8 @@ No MVP:
 ## 13. Testes
 
 - **Unitário (obrigatório):** `protocol` (Rust) — encode/decode round-trip, rejeição de magic/versão/len inválidos; `jitterBuffer` com relógio fake cobrindo reordenação, gap, burst de perda, underrun, PLC com fade e flush por profundidade; `latency` — mediana e p95 da janela.
-- **Contrato cruzado:** `ProtocolContractTest.kt` valida os bytes do header e o JSON de controle contra o formato do Rust.
+- **Contrato cruzado:** `ProtocolContractTest.kt` valida os bytes do header e o JSON de controle contra o formato do Rust; `ios/wire-tests` faz o mesmo do lado Swift e roda no Linux (`swift test`), com `scripts/check-ios-wire-sync.mjs` falhando se as duas cópias do wire iOS divergirem.
 - **Integração local:** servidor UDP + cliente fake em `127.0.0.1` enviando 500 frames, assert de frames recebidos / gaps contados / buffer estabilizado.
-- **Simulação de rede ruim:** `pc/src-tauri/examples/lossy_client.rs` (`--drop-pct`, `--jitter-ms`, `--count`) — sem depender de `tc/netem` (não existe no Windows).
+- **Codec:** `audio::codec::tests` no PC (autoteste do libopus, célula por sessão, duração errada rejeitada); `OpusPacketTest.kt`/`CodecPlanTest.kt` na JVM (TOC de 10/20/2.5/5 ms, estéreo, code agregado, configs reservados) e os equivalentes em Swift. `opus_decodifica_o_fixture_vindo_do_jni_android` decodifica um pacote produzido pelo JNI do Android, provando a interop sem aparelho.
+- **Simulação de rede ruim:** `pc/src-tauri/examples/lossy_client.rs` (`--drop-pct`, `--jitter-ms`, `--count`, `--codec pcm16|opus`) — sem depender de `tc/netem` (não existe no Windows).
 - **Manual cross-device:** checklist em `docs/sprint-01-resultado.md`, com evidência (log de stats, gravação do áudio no PC).
