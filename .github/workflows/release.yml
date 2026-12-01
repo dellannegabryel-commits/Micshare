@@ -133,7 +133,9 @@ jobs:
         uses: android-actions/setup-android@v4
         with:
           # compileSdk do projeto é 35: instalar o 34 quebrava o build.
-          packages: platforms;android-${{ env.ANDROID_SDK }} build-tools;${{ env.ANDROID_SDK }}.0.0 platform-tools
+          # NDK + cmake: o APK carrega o libopus compilado de
+          # `mobile/third_party/opus` (mesmas versões pinadas no build.gradle).
+          packages: platforms;android-${{ env.ANDROID_SDK }} build-tools;${{ env.ANDROID_SDK }}.0.0 platform-tools "ndk;27.2.12479018" "cmake;3.22.1"
           accept-android-sdk-licenses: true
 
       # O cache do Gradle vem do setup-java (cache: gradle), que já cobre
@@ -292,6 +294,14 @@ jobs:
 
       - name: Install Node dependencies
         run: npm ci
+
+      # O crate `opus` compila o libopus em C via cmake+MSVC neste build. Testar
+      # só essa crate primeiro falha em segundos, com mensagem clara, em vez de
+      # no meio do bundle do Tauri.
+      - name: Verificar cmake e compilar o libopus
+        run: |
+          cmake --version
+          cargo build --manifest-path pc/src-tauri/Cargo.toml -p opusic-sys
 
       - name: Build Tauri App
         working-directory: ./pc
