@@ -52,6 +52,7 @@ fun MainScreen(
     onAudioSourceChange: (Int) -> Unit,
     onMicChange: (Int) -> Unit,
     onAgcChange: (Boolean) -> Unit,
+    onCodecChange: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Scaffold(
@@ -89,6 +90,10 @@ fun MainScreen(
                     onSourceChange = onAudioSourceChange,
                     onMicChange = onMicChange,
                     onAgcChange = onAgcChange,
+                    codec = state.codecChoice,
+                    codecs = state.codecOptions,
+                    codecUnavailableReason = state.codecUnavailableReason,
+                    onCodecChange = onCodecChange,
                 )
             } else {
                 SessionSection(

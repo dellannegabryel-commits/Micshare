@@ -40,10 +40,11 @@ object CodecPlanner {
         return if (requested in available) requested else Protocol.CODEC_PCM16
     }
 
-    /** Rótulo para a UI. */
+    /** Rótulo para a UI. Codec desconhecido aparece cru: mentir aqui esconde bug. */
     fun label(codec: String): String = when (codec) {
         Protocol.CODEC_OPUS -> "Opus 24 kbit/s"
-        else -> "PCM s16le"
+        Protocol.CODEC_PCM16 -> "PCM s16le"
+        else -> codec
     }
 
     /** Rodapé do seletor: por que Opus não aparece. */

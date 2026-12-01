@@ -5,6 +5,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.ServiceConnection
+import android.os.Build
 import android.os.IBinder
 import android.os.SystemClock
 import androidx.core.content.ContextCompat
@@ -14,6 +15,8 @@ import com.micshare.AppContainer
 import com.micshare.MicshareApplication
 import com.micshare.audio.AudioCaptureService
 import com.micshare.audio.AudioSourcePlanner
+import com.micshare.audio.CodecPlanner
+import com.micshare.audio.CodecProof
 import com.micshare.audio.MicDevice
 import com.micshare.audio.MicDevices
 import com.micshare.audio.StreamingStatus
@@ -22,6 +25,7 @@ import com.micshare.network.DiscoveredServer
 import com.micshare.network.LatencyProbe
 import com.micshare.protocol.ControlMessage
 import com.micshare.protocol.Protocol
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -31,6 +35,7 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Fase da sessão com o PC.
@@ -83,8 +88,18 @@ data class UiState(
     val micDeviceId: Int = MicDevices.NO_DEVICE,
     val micDevices: List<MicDevice> = emptyList(),
     val agcEnabled: Boolean = false,
+    /** Codec escolhido pelo usuário (a preferência; o efetivo está em [codec]). */
+    val codecChoice: String = Protocol.CODEC_PCM16,
+    /** Resultado do probe de codec neste aparelho/build (o que limita o seletor). */
+    val codecProof: CodecProof = CodecProof.NotProven("probe ainda não rodou"),
     val error: String? = null,
-)
+) {
+    /** Codecs listáveis: derivados da prova, nunca do que a API promete. */
+    val codecOptions: List<String> get() = CodecPlanner.availableCodecs(codecProof)
+
+    /** Motivo de Opus não aparecer (`null` quando ele está disponível). */
+    val codecUnavailableReason: String? get() = CodecPlanner.unavailableReason(codecProof)
+}
 
 /**
  * ViewModel principal: descoberta, sessão de controle e streaming de áudio.
@@ -104,6 +119,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private var audioBinder: AudioCaptureService.LocalBinder? = null
     private var serviceConnection: ServiceConnection? = null
 
+    /** Porta UDP informada pelo `welcome` (usada para reiniciar o streaming). */
+    private var audioPort: Int = Protocol.AUDIO_PORT
+
     /**
      * Sonda de latência (o PC é quem mede: precisa do offset entre os
      * relógios, publicado aqui no `ping` seguinte).
@@ -118,11 +136,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         audioSource = settings.audioSource,
                         micDeviceId = settings.micDeviceId,
                         agcEnabled = settings.agcEnabled,
+                        codecChoice = settings.codec,
                     )
                 }
             }
         }
         refreshMicDevices()
+        probeCodec()
         startDiscovery()
     }
 
@@ -184,8 +204,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             token = server.code,
                             sampleRate = Protocol.SAMPLE_RATE,
                             channels = Protocol.CHANNELS,
-                            codec = Protocol.CODEC_PCM16,
+                            // Preferência filtrada pela prova do probe: pedir Opus
+                            // sem prova é mentir para o servidor.
+                            codec = CodecPlanner.planFor(
+                                _state.value.codecChoice,
+                                _state.value.codecProof,
+                            ),
                             frameMs = Protocol.FRAME_MS,
+                            codecs = CodecPlanner.helloCodecs(_state.value.codecProof),
                         )
                     )
                 }
@@ -259,10 +285,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     // PROCESSANDO frame a frame o que não interessa mais.
                     stopDiscovery()
                     startPingLoop()
-                    startAudioService(message.audioPort)
+                    audioPort = message.audioPort
+                    // O `welcome.codec` é vinculante: o app codifica o que o PC
+                    // concedeu, não o que o usuário pediu. É isso que impede o
+                    // buraco negro com um PC que não tem decoder Opus.
+                    startAudioService(message.audioPort, message.codec)
                 }
 
                 is ControlMessage.Stats -> _state.update { it.copy(stats = message) }
+
+                // Re-negociação em quente: o PC trocou o codec (ou aceitou o
+                // nosso downgrade para PCM). Reinicia o serviço com o novo.
+                is ControlMessage.Codec -> {
+                    _state.update { it.copy(codec = message.codec) }
+                    restartStreamingWith(message.codec)
+                }
 
                 is ControlMessage.Pong -> latencyProbe.onPong(message.t0Ms, message.t1Ms)
 
@@ -343,6 +380,64 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         persistAudioInput()
     }
 
+    /**
+     * Escolhe o codec. A escolha só vira pedido se o probe tiver comprovado
+     * Opus neste aparelho/build — `planFor` cuida disso, e o PC confirma no
+     * `welcome`.
+     */
+    fun setCodec(codec: String) {
+        val plano = CodecPlanner.planFor(codec, _state.value.codecProof)
+        _state.update { it.copy(codecChoice = plano) }
+        persistAudioInput()
+    }
+
+    /**
+     * Roda o probe de codec (cacheado por `(SDK, versionName)`).
+     *
+     * O cache não é cego: o serviço revalida **cada** pacote com
+     * `OpusPacket.isTenMsMono` durante a stream, e o primeiro pacote fora do
+     * contrato derruba a sessão para PCM. Um cache velho que virou mentira
+     * depois de um OTA custa meio segundo de áudio, não uma sessão muda.
+     */
+    private fun probeCodec() {
+        viewModelScope.launch {
+            val context = getApplication<Application>()
+            val versionName = runCatching {
+                context.packageManager.getPackageInfo(context.packageName, 0).versionName
+            }.getOrNull().orEmpty()
+            val cacheKey = "${Build.VERSION.SDK_INT}-$versionName"
+
+            val cached = container.settings.codecProbe(cacheKey)
+            if (cached != null) {
+                _state.update { it.copy(codecProof = CodecProof.Proven("cache: $cached")) }
+                return@launch
+            }
+
+            val proof = withContext(Dispatchers.Default) {
+                container.codecProbe.run(Build.VERSION.SDK_INT)
+            }
+            val detail = when (proof) {
+                is CodecProof.Proven -> proof.detail
+                is CodecProof.NotProven -> proof.reason
+            }
+            container.settings.setCodecProbe(cacheKey, proof is CodecProof.Proven, detail)
+            _state.update { it.copy(codecProof = proof) }
+        }
+    }
+
+    /** Reinicia o streaming com outro codec, sem derrubar a sessão de controle. */
+    private fun restartStreamingWith(codec: String) {
+        if (audioBinder == null) return
+        viewModelScope.launch {
+            val context = getApplication<Application>()
+            // O encoder carrega estado preditivo da sessão: trocar codec exige
+            // recriá-lo, não só mudar um flag.
+            context.stopService(Intent(context, AudioCaptureService::class.java))
+            delay(150)
+            startAudioService(audioPort, codec)
+        }
+    }
+
     /** Relê a lista de microfones (um fone pode ter sido conectado). */
     fun refreshMicDevices() {
         val devices = MicDevices.options(getApplication())
@@ -357,6 +452,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 source = current.audioSource,
                 deviceId = current.micDeviceId,
                 agc = current.agcEnabled,
+                codec = current.codecChoice,
             )
         }
     }
@@ -369,7 +465,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     // ------------------------------------------------------------------ áudio
 
     /** Sobe o serviço de foreground e liga o streaming de áudio. */
-    private fun startAudioService(audioPort: Int) {
+    private fun startAudioService(audioPort: Int, codec: String) {
         val context = getApplication<Application>()
         val server = _state.value.server ?: return
 
@@ -379,6 +475,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             putExtra(AudioCaptureService.EXTRA_AUDIO_SOURCE, _state.value.audioSource)
             putExtra(AudioCaptureService.EXTRA_MIC_DEVICE_ID, _state.value.micDeviceId)
             putExtra(AudioCaptureService.EXTRA_AGC, _state.value.agcEnabled)
+            putExtra(AudioCaptureService.EXTRA_CODEC, codec)
         }
 
         ContextCompat.startForegroundService(context, intent)
@@ -388,6 +485,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 val binder = service as? AudioCaptureService.LocalBinder ?: return
                 audioBinder = binder
                 binder.setMuted(_state.value.muted)
+                // Encoder caiu no meio da stream: o PC precisa saber, senão ele
+                // fica esperando Opus e descarta o PCM que chega.
+                binder.onCodecFallback = { fallback ->
+                    viewModelScope.launch {
+                        _state.update { it.copy(codec = fallback) }
+                        runCatching { controlSession?.send(ControlMessage.Codec(fallback)) }
+                    }
+                }
 
                 audioJob = viewModelScope.launch {
                     binder.status.collect { status ->

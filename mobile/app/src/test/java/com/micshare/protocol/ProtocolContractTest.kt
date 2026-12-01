@@ -2,7 +2,9 @@ package com.micshare.protocol
 
 import com.micshare.audio.CaptureClock
 import kotlinx.serialization.encodeToString
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -101,7 +103,7 @@ class ProtocolContractTest {
             codecs = listOf("pcm16", "opus"),
         )
         val json = ProtocolJson.encodeToString(ControlMessage.serializer(), hello)
-        assertTrue(json.contains(""""codecs":["pcm16","opus"]"""), json)
+        assertTrue(json, json.contains(""""codecs":["pcm16","opus"]"""))
 
         val parsed = ProtocolJson.decodeFromString<ControlMessage>(json)
         parsed as ControlMessage.Hello
@@ -285,6 +287,58 @@ class ProtocolContractTest {
             "frame estourou o MTU: ${datagram.size}",
             datagram.size <= 1472,
         )
+    }
+
+    @Test
+    fun frame_opus_usa_o_codec_1_e_payload_opaco() {
+        // Pacote Opus de 10 ms (TOC config 14, mono, code 0 = 0x70) com 29 B.
+        val pacote = ByteArray(29) { 0 }
+        pacote[0] = 0x70
+
+        val datagram = AudioFrame.encodePayload(
+            seq = 7,
+            captureTsMs = 1_234,
+            codec = AudioFrame.CODEC_OPUS,
+            payload = pacote,
+        )
+
+        assertEquals(16 + 29, datagram.size)
+        assertEquals(AudioFrame.CODEC_OPUS, datagram[15].toInt())
+        // payload_len é u16 big-endian em [12..13].
+        val payloadLen = ((datagram[12].toInt() and 0xFF) shl 8) or (datagram[13].toInt() and 0xFF)
+        assertEquals(29, payloadLen)
+        assertEquals(Protocol.CHANNELS, datagram[14].toInt())
+
+        val decoded = AudioFrame.decode(datagram)
+        assertEquals(AudioFrame.CODEC_OPUS, decoded.codec)
+        assertArrayEquals(pacote, decoded.payload)
+    }
+
+    @Test
+    fun frame_opus_de_10ms_cabe_no_mtu_com_margem() {
+        // 24 kbit/s a 10 ms dá ~30 B de payload: o datagrama inteiro fica em
+        // ~46 B, contra 976 B do PCM.
+        val pacote = ByteArray(120) { it.toByte() }
+        val datagram = AudioFrame.encodePayload(0, 0, codec = AudioFrame.CODEC_OPUS, payload = pacote)
+
+        assertTrue("datagrama opus estourou o MTU: ${datagram.size}", datagram.size <= 1472)
+        assertTrue("opus deveria caber folgado num MTU de 1500", datagram.size < 200)
+    }
+
+    @Test
+    fun decode_rejeita_codec_e_canal_fora_do_contrato() {
+        val base = AudioFrame.encodePayload(
+            seq = 0,
+            captureTsMs = 0,
+            codec = AudioFrame.CODEC_OPUS,
+            payload = ByteArray(20),
+        )
+
+        val codecInvalido = base.copyOf().also { it[15] = 2 }
+        assertThrows(IllegalArgumentException::class.java) { AudioFrame.decode(codecInvalido) }
+
+        val canaisInvalidos = base.copyOf().also { it[14] = 2 }
+        assertThrows(IllegalArgumentException::class.java) { AudioFrame.decode(canaisInvalidos) }
     }
 
     @Test

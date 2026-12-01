@@ -25,6 +25,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.micshare.audio.AudioSourcePlanner
+import com.micshare.audio.CodecPlanner
 import com.micshare.audio.MicDevice
 import com.micshare.audio.MicDevices
 import com.micshare.ui.components.GlassCard
@@ -52,9 +53,13 @@ fun AudioInputSection(
     agc: Boolean,
     mics: List<MicDevice>,
     sources: List<Int>,
+    codec: String,
+    codecs: List<String>,
+    codecUnavailableReason: String?,
     onSourceChange: (Int) -> Unit,
     onMicChange: (Int) -> Unit,
     onAgcChange: (Boolean) -> Unit,
+    onCodecChange: (String) -> Unit,
 ) {
     GlassCard {
         Column(
@@ -91,6 +96,25 @@ fun AudioInputSection(
                     device.name to { onMicChange(device.id) }
                 },
             )
+
+            DropdownField(
+                label = "Codec",
+                current = CodecPlanner.label(codec),
+                options = codecs.map { candidate ->
+                    CodecPlanner.label(candidate) to { onCodecChange(candidate) }
+                },
+            )
+
+            // Opus ausente da lista não é bug disfarçado: é o probe tendo
+            // reprovado neste aparelho, com o motivo à vista.
+            val motivo = codecUnavailableReason
+            if (motivo != null) {
+                Text(
+                    text = "Opus indisponível: $motivo",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
 
             Row(
                 modifier = Modifier.fillMaxWidth(),

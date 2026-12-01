@@ -77,6 +77,7 @@ class MainActivity : ComponentActivity() {
                     onAudioSourceChange = viewModel::setAudioSource,
                     onMicChange = viewModel::setMicDevice,
                     onAgcChange = viewModel::setAgcEnabled,
+                    onCodecChange = viewModel::setCodec,
                 )
             }
         }
