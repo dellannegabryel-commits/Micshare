@@ -82,8 +82,42 @@ class ProtocolContractTest {
         )
 
         assertEquals(
-            """{"t":"hello","v":1,"token":"","sampleRate":48000,"channels":1,"codec":"pcm16","frameMs":10}""",
+            """{"t":"hello","v":1,"token":"","sampleRate":48000,"channels":1,"codec":"pcm16","frameMs":10,"codecs":[]}""",
             ProtocolJson.encodeToString(ControlMessage.serializer(), hello),
+        )
+    }
+
+    @Test
+    fun hello_declara_os_codecs_provados() {
+        // `codecs` vazio = nada comprovado = só PCM. Com "opus" declarado, o PC
+        // pode conceder Opus; um PC antigo ignora o campo extra sem erro.
+        val hello = ControlMessage.Hello(
+            v = 1,
+            token = "",
+            sampleRate = 48000,
+            channels = 1,
+            codec = "opus",
+            frameMs = 10,
+            codecs = listOf("pcm16", "opus"),
+        )
+        val json = ProtocolJson.encodeToString(ControlMessage.serializer(), hello)
+        assertTrue(json.contains(""""codecs":["pcm16","opus"]"""), json)
+
+        val parsed = ProtocolJson.decodeFromString<ControlMessage>(json)
+        parsed as ControlMessage.Hello
+        assertEquals(listOf("pcm16", "opus"), parsed.codecs)
+    }
+
+    @Test
+    fun codec_do_pc_roundtrip() {
+        val message = ControlMessage.Codec("pcm16")
+        assertEquals(
+            """{"t":"codec","codec":"pcm16"}""",
+            ProtocolJson.encodeToString(ControlMessage.serializer(), message),
+        )
+        assertEquals(
+            message,
+            ProtocolJson.decodeFromString<ControlMessage>("""{"t":"codec","codec":"pcm16"}"""),
         )
     }
 

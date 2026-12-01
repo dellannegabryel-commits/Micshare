@@ -47,6 +47,7 @@ async fn hello_recebe_welcome() {
         channels: 1,
         codec: "pcm16".into(),
         frame_ms: 10,
+        codecs: Vec::new(),
     };
     ws.send(Message::Text(serde_json::to_string(&hello).unwrap().into()))
         .await
@@ -157,6 +158,7 @@ async fn sessao_registrada_e_removida_no_close() {
         channels: 1,
         codec: "pcm16".into(),
         frame_ms: 10,
+        codecs: Vec::new(),
     };
     ws.send(Message::Text(serde_json::to_string(&hello).unwrap().into()))
         .await
@@ -215,6 +217,7 @@ async fn mute_e_volume_sao_aplicados() {
         channels: 1,
         codec: "pcm16".into(),
         frame_ms: 10,
+        codecs: Vec::new(),
     };
     ws.send(Message::Text(serde_json::to_string(&hello).unwrap().into()))
         .await
@@ -264,6 +267,7 @@ async fn hello_com_opus_responde_pcm16() {
         channels: 1,
         codec: "opus".into(),
         frame_ms: 10,
+        codecs: Vec::new(),
     };
     ws.send(Message::Text(serde_json::to_string(&hello).unwrap().into()))
         .await
@@ -298,6 +302,7 @@ async fn cliente_recebe_stats_periodico() {
         channels: 1,
         codec: "pcm16".into(),
         frame_ms: 10,
+        codecs: Vec::new(),
     };
     ws.send(Message::Text(serde_json::to_string(&hello).unwrap().into()))
         .await
@@ -358,6 +363,7 @@ async fn ping_recebe_pong_e_publica_o_offset() {
         channels: 1,
         codec: "pcm16".into(),
         frame_ms: 10,
+        codecs: Vec::new(),
     };
     ws.send(Message::Text(serde_json::to_string(&hello).unwrap().into()))
         .await
