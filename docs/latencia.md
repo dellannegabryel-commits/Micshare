@@ -38,6 +38,7 @@ A latência real inclui o cabo virtual (VB-CABLE/PipeWire/BlackHole) e o buffer 
 - **Média** < 150 ms em todos os cenários
 - **p95** < 180 ms
 - Sem cliques/estalos audíveis nas repetições
+- **Por codec:** os cenários A1-A4 valem para PCM **e** Opus. Como o frame é de 10 ms nos dois, não há lookahead extra a descontar — a régua é a mesma, e a comparação é direta: se o p95 do Opus passar do PCM em mais de 10 ms, Opus não é liberado no seletor daquela build e o motivo vai registrado aqui.
 
 ---
 
@@ -101,6 +102,17 @@ Rede: TP-Link AX50, canal 36 (5 GHz) / canal 6 (2.4 GHz)
 | A2 2.4GHz padrão | 124 | 148 | 5 | |
 | A3 5GHz buffer=10ms | 78 | 95 | 5 | Ocasional underrun |
 | A4 2.4GHz stress | 142 | 175 | 5 | |
+
+### Opus (a medir — mesmo aparelho, mesmos cenários, 5 rodadas cada)
+| Cenário | Média (ms) | p95 (ms) | Amostras | Notas |
+|---|---|---|---|---|
+| A1 5GHz padrão | — | — | — | pendente de hardware |
+| A2 2.4GHz padrão | — | — | — | pendente de hardware |
+| A3 5GHz buffer=10ms | — | — | — | pendente de hardware |
+| A4 2.4GHz stress | — | — | — | pendente de hardware |
+
+Banda já medida no `lossy_client` (200 frames, 10 ms, mesmo ritmo): **PCM 784,0 kbit/s** vs **Opus 38,6 kbit/s**.
+
 
 Veredito: ✅ PASS / ❌ FAIL
 ```

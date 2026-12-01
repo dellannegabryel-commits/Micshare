@@ -1,5 +1,29 @@
 # Release Notes
 
+## [0.6.0]
+
+### Added
+
+- **Codec Opus fim a fim** (fase 8): 48 kHz mono, 10 ms por pacote, 24 kbit/s, `OPUS_APPLICATION_VOIP`, complexidade 5. Medido no `lossy_client`: 38,6 kbit/s no ar contra 784 kbit/s do PCM, com jitter buffer, PLC e geometria de frames intactos
+- **PC**: decoder libopus no ingest (`pc/src-tauri/src/audio/codec.rs`), um decoder por IP, autoteste na subida do servidor (codifica, decodifica e exige 480 amostras com energia real), célula de codec por sessão com `generation`, comando `set_codec` e `CodecSelector` na UI que lista só o que foi provado
+- **Android**: libopus 1.6.1 vendorizado em `mobile/third_party/opus` (com `UPSTREAM.md`, tag e sha256) compilado pelo NDK via `opus_jni.c` (quatro exports, zero alocação, zero referência global), `OpusPacket` (parser de TOC) e `CodecPlanner` puros e testados na JVM, `CodecProbe` que codifica 50 frames sintéticos antes de oferecer Opus, e seletor de codec no `AudioInputSection`
+- **iOS**: encoder nativo da Apple via `AVAudioConverter`/`kAudioFormatOpus` (nenhum C vendorizado, `Package.swift` intacto), probe com round-trip e `Picker` de codec no `SessionView`
+- **Negociação**: `hello.codecs` (lista comprovada, `#[serde(default)]`), mensagem `codec` para re-negociação a quente, códigos `codec_unavailable` e `decoder_failed`, e `welcome.codec` vinculante em todos os clientes
+- **Métricas**: `malformed`, `wrongCodec`, `decodeErrors` e `codecTransitions` no `JitterMetrics`, visíveis em `ServerStats`, no `stats` do celular e na UI
+- **CI**: `cmake` no job Rust, NDK + CMake e `:app:externalNativeBuildDebug` no job Android, job `ios` com os testes do wire e o guard de sincronia, prebuild do libopus no job Windows do release
+- **Teste de interop**: `pc/src-tauri/tests/fixtures/opus-jni-10ms.bin`, pacote produzido pelo caminho JNI do Android e decodificado pelo PC (`opus_decodifica_o_fixture_vindo_do_jni_android`)
+
+### Changed
+
+- `cargo run --example lossy_client` ganhou `--codec pcm16|opus` (PCM continua o padrão) e passa a reportar kbit/s
+- O seletor de codec não lista Opus como opção desabilitada quando ele falha no probe: a opção some, e o motivo aparece escrito
+
+### Fixed
+
+- Byte de codec fora de `{0,1}` caía silenciosamente em PCM — agora é `FrameError::BadCodec`, e o descarte é contabilizado
+- Byte de canais nunca era validado no receptor — agora `channels == 1` é exigido no `decode`
+- `nativeClose` duplo no JNI era double-free (o C recebe o ponteiro por valor); a idempotência passou a ser do Kotlin, que zera o handle antes de liberar
+
 ## [0.5.0]
 
 ### Added

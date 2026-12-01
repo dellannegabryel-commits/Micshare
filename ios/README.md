@@ -41,5 +41,29 @@ cd wire-tests && swift test           # 5 testes do contrato de protocolo
 
 - Bundle ID: `com.micshare.ios` (distinto do Android `com.micshare`).
 - Ícone gerado a partir de `assets/icon-source.png`.
-- Versão exibida na UI: 0.5.1 (sincronizada com `package.json`).
+- Versão exibida na UI: 0.6.0 (sincronizada com `package.json`).
 - O PC deve estar na mesma Wi-Fi com o servidor Micshare ativo.
+
+## Codec
+
+O cliente iOS codifica Opus com o encoder **nativo da Apple** (`kAudioFormatOpus`
+via `AVAudioConverter`), não com libopus vendorizado — por isso o
+`Package.swift` não tem target C nem dependência, e o build por xtool continua
+como sempre. PCM é o padrão; Opus só é oferecido depois do probe
+(`Audio/CodecProbe.swift`) criar o conversor, codificar 50 frames de 10 ms e
+reconhecer cada pacote pelo TOC.
+
+### O que está verificado e o que não está
+
+Verificado em Linux (sem Mac): o contrato de wire — `ios/wire-tests`, com
+`OpusPacket`, `AudioFrame.encodePayload/decode` e o plano de codec — roda com
+`swift test`, e `scripts/check-ios-wire-sync.mjs` garante que as duas cópias do
+código de wire não divirjam.
+
+**Não verificado** sem Mac/iPhone: o type-check do target do app (AVFoundation e
+Network não existem em Linux), que o encoder da Apple aceite `mFramesPerPacket =
+480` (10 ms) no iOS alvo, o comportamento real com `AVAudioSession` em
+segundo plano e o áudio fim a fim com o PC. Enquanto o probe não rodar num
+aparelho ≥ iOS 17 e aprovar, **Opus não aparece no seletor do iOS** — o caminho
+existe, o gate mantém ele apagado. Rodar o probe no aparelho e registrar a
+linha de log é o que libera o codec aqui.

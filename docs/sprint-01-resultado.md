@@ -83,4 +83,3 @@ TOTAL estimado Método B: 55–95 ms
 - Wrapper nativo para `naudiodon2` push-model ou alternativa (CABLE real)
 - App React Native (Expo dev client)
 - Método A acústico com hardware real
-- Opus codec (banda)

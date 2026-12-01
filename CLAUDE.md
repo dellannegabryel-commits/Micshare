@@ -35,17 +35,24 @@ Micshare/
 │       │   ├── lib.rs            # Library entry point
 │       │   └── main.rs           # App entry point
 │       ├── examples/             # serve, devices, hot_swap, discovery_probe, lossy_client
+│       ├── tests/                # audio/control/discovery + fixtures (opus-jni-10ms.bin)
 │       ├── tauri.conf.json       # Tauri config (window, NSIS/MSI, store plugin)
-│       └── Cargo.toml            # Rust dependencies
+│       └── Cargo.toml            # Rust dependencies (inclui `opus` = libopus embutido)
 ├── mobile/                       # Android app (Kotlin + Jetpack Compose)
+│   ├── third_party/opus/         # libopus 1.6.1 vendorizado (podado) + UPSTREAM.md
+│   ├── app/src/main/cpp/         # CMakeLists.txt + opus_jni.c (4 exports JNI)
 │   └── app/src/main/java/com/micshare/
 │       ├── audio/                # AudioCapture, AudioCaptureService (foreground), AudioEffects (AEC/NS),
 │       │                          # AudioSourcePlan, CaptureClock, CaptureConfig, FrameAssembler,
-│       │                          # MicDevices, StatusThrottle, StreamingStatus, TestTone, WakeLockPolicy
+│       │                          # MicDevices, StatusThrottle, StreamingStatus, TestTone, WakeLockPolicy,
+│       │                          # OpusEncoder (JNI), OpusPacket + CodecProbe + CodecPlan (gate do seletor)
 │       ├── network/              # AudioSender (UDP), ControlClient (WS), BeaconListener
 │       ├── protocol/             # header e mensagens de controle (espelho do Rust)
 │       ├── ui/                   # Compose: MainScreen, DiscoverySection, SessionSection, AudioInputSection
 │       └── viewmodel/            # MainViewModel (descoberta → sessão → streaming)
+├── ios/                          # Cliente iOS (Swift, xtool) — Package.swift sem dependências
+│   ├── Sources/Micshare/         # Audio (AVAudioEngine + OpusEncoder nativo), Network, Protocol, Session, UI
+│   └── wire-tests/               # pacote Foundation-only: contrato do wire testável no Linux
 ├── assets/
 │   └── icon-source.png           # Master artwork (1024x1024) for the app icons
 └── scripts/
@@ -60,7 +67,8 @@ Micshare/
 | Area | Decision | Rationale |
 |------|----------|-----------|
 | **PC Runtime** | Rust + Tauri 2 | Native binary, no runtime; cpal for audio I/O; single MSI/EXE installer |
-| **Audio Protocol** | PCM s16le 48kHz mono, 10 ms frames (960 B payload) | Fits in single IP packet (MTU 1500); zero native deps on mobile |
+| **Audio Protocol** | PCM s16le or Opus, 48 kHz mono, 10 ms frames (960 B PCM / ~30 B Opus payload) | Opus fits one packet per datagram, so `seq`/jitter/PLC geometry never changes; PCM stays the floor |
+| **Opus codec choice** | libopus 1.6.1 vendored + NDK on Android, crate `opus` on PC, `kAudioFormatOpus` (AVAudioConverter) on iOS | Android's platform encoder is unusable: AOSP `C2SoftOpusEnc` hardcodes 20 ms (`DEFAULT_FRAME_DURATION_MS`), no frame-duration key, `OPUS_APPLICATION_AUDIO`, complexity 10 and emits CSD buffers. Apple ships a native Opus encoder, so iOS needs no C |
 | **Jitter Buffer** | `BTreeMap` keyed by absolute `seq`; adaptive target from p95 of `capture_ts` deltas (2–8 frames); PLC limited to 3 frames with linear fade | Transforms Wi-Fi jitter to stable audio; the fade removes the audible click on a lost packet |
 | **Transport** | 3 independent channels: UDP broadcast (discovery), WS (control), UDP unicast (audio) | Each with guarantee matching its need |
 | **Discovery** | PC broadcasts beacon (1 Hz) → phone listens | PC has stable IP; avoids mDNS native deps on the Android client |
@@ -72,7 +80,7 @@ Micshare/
 
 ## Requirements
 
-- Node **24+** (what CI uses), Rust **1.85+** (edition 2024), JDK **21**, Android SDK 35
+- Node **24+** (what CI uses), Rust **1.85+** (edition 2024), JDK **21**, Android SDK 35, NDK **27.2.12479018** + CMake **3.22.1** (the Android app compiles the vendored libopus), and `cmake` for the PC build (crate `opus` builds libopus bundled)
 
 ## Common Commands
 
@@ -114,7 +122,8 @@ cd mobile
 
 ### Protocol (`pc/src-tauri/src/protocol`)
 - Header: 16 bytes big-endian (magic, version, flags, seq u32, captureTs u32, payloadLen u16, channels, codec)
-- Validation: strict on receiver side — magic, version, payloadLen bounds, channels=1, codec∈{0,1}
+- Validation: strict on receiver side (`protocol/audio.rs::decode`) — magic, version, payloadLen bounds, `channels == 1` (`FrameError::BadChannels`), `codec ∈ {0,1}` (`FrameError::BadCodec`); an unknown codec byte is rejected, never coerced to PCM. Drops are counted in `JitterMetrics` (`malformed`, `wrongCodec`, `decodeErrors`, `codecTransitions`)
+- Codec negotiation: `hello.codec` = client preference, `hello.codecs` = codecs the client *proved* on-device, `welcome.codec` = binding answer (clients encode what the server granted, never what the user asked). `CtrlMessage::Codec` re-negotiates a live session. Server grants Opus only if the operator allows it, the embedded libopus passed its startup self-test (`audio/codec.rs::self_test`) and the client declared it; PCM is always the floor
 - Control messages: JSON over WebSocket, discriminated by `t` field
 - The TypeScript reference package was removed; the Rust implementation is the only one
 
@@ -154,21 +163,24 @@ cd mobile
 - **Phase 5 (PC UI - Tauri)**: ✅ Complete — Rust + Tauri 2 native binary with MSI/NSIS installers
 - **Jitter buffer**: PLC limited to 3 frames with linear fade — a lost packet no longer clicks; adaptive target from the p95 of `capture_ts` deltas
 - **Latency**: instrumented by software (`latencyMs`, `latencyP95Ms` in `stats`); acoustic Method A still needs a manual run with hardware (`TestTone` + `scripts/onset-diff.py`)
-- **CI**: `.github/workflows/ci.yml` runs Rust (fmt/clippy/test), Node (typecheck) and Android (unit tests) on push and pull_request; `.github/workflows/release.yml` publishes from a `v*.*.*` tag on `main`
-- **Next**: Opus codec and the remaining polish (tray icon, auto-start, code signing)
+- **CI**: `.github/workflows/ci.yml` runs Rust (fmt/clippy/test, with `cmake` for the bundled libopus), Node (typecheck), Android (unit tests + `:app:externalNativeBuildDebug`, so the NDK build is checked on every push) and iOS (wire-format contract tests + the copy-sync guard) on push and pull_request; `.github/workflows/release.yml` publishes from a `v*.*.*` tag on `main`
+- **Phase 8 (Opus)**: implemented in v0.6.0 across PC (decoder in ingest), Android (vendored libopus over NDK/JNI) and iOS (native `AVAudioConverter`), with runtime probes gating the codec selectors
+- **Next**: hardware validation of Opus (device matrix + latency gate) and the remaining polish (tray icon, auto-start, code signing)
 
 ## Testing Notes
 
 - PC tests (Tauri): `cd pc/src-tauri && cargo test` — jitter buffer, audio sink, latency tracker, protocol, control, discovery, server integration
 - Run single test: `cargo test jitter -- --nocapture`
-- Network simulation: `cd pc/src-tauri && cargo run --example lossy_client -- --drop-pct 20 --jitter-ms 30 --count 200` (validates PLC/fade)
+- Network simulation: `cd pc/src-tauri && cargo run --example lossy_client -- --codec opus --drop-pct 20 --jitter-ms 30 --count 600` (validates PLC/fade under Opus; `--codec pcm16` is the default)
+- Codec gate: `cd pc/src-tauri && cargo test self_test_prova -- --nocapture` prints the embedded libopus version; `cargo test fixture_vindo` proves the PC decodes packets produced by the Android JNI path
+- iOS wire contract (no Mac needed): `cd ios/wire-tests && swift test`, plus `node scripts/check-ios-wire-sync.mjs`, which fails if the two copies of the iOS wire code diverge
 - Mobile tests: `cd mobile && ./gradlew :app:test` — unit tests only
 - Mobile requires a physical device for capture (foreground service + `AudioRecord`)
 - Tauri dev: `npm --prefix pc run tauri:dev` — full app with hot reload
 
 ## Known Limitations / Tech Debt
 
-1. **Opus codec not yet implemented** — PCM only; the wire format reserves the codec field
+1. **Opus needs a device to be believed** — the codec only appears in a selector after the on-device probe encodes real 10 ms packets; the PC self-tests libopus at startup. iOS Opus is implemented but unverified without a Mac/iPhone, so its probe keeps it unlisted until someone runs it on hardware
 2. **No encryption** — audio is plaintext on LAN. Documented in README.
 3. **No real pairing** — the control is an IP allowlist (only IPs with an active control session may send UDP audio); there is no 6-digit code
 4. **Client isolation** — AP isolation (corporate/guest Wi-Fi) blocks discovery and often audio.
