@@ -95,7 +95,9 @@ jobs:
           # (`mobile/third_party/opus`) via `externalNativeBuild`.
           # `:app:test` não roda o CMake, mas o mesmo runner do release precisa
           # das versões pinadas em `app/build.gradle.kts`.
-          packages: platforms;android-${{ env.ANDROID_SDK }} build-tools;${{ env.ANDROID_SDK }}.0.0 platform-tools "ndk;27.2.12479018" "cmake;3.22.1"
+          # Sem aspas internas: o action repassa o nome do pacote literal, e
+          # `"ndk;..."` faz o sdkmanager procurar um pacote com aspas no nome.
+          packages: platforms;android-${{ env.ANDROID_SDK }} build-tools;${{ env.ANDROID_SDK }}.0.0 platform-tools ndk;27.2.12479018 cmake;3.22.1
           accept-android-sdk-licenses: true
       - working-directory: mobile
         run: chmod +x gradlew
@@ -109,7 +111,9 @@ jobs:
 
   ios:
     name: iOS (wire contract)
-    runs-on: ubuntu-latest
+    # ubuntu-24.04: `swift-actions/setup-swift@v2` não conhece a imagem
+    # ubuntu-26.04 dos runners atuais e falha antes de qualquer teste.
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
