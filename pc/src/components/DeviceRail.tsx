@@ -103,7 +103,7 @@ export function DeviceRail({
               value={percent}
               onChange={(e) => onVolume(Math.round(Number(e.target.value) * 10))}
               disabled={!running}
-              className="ms-slider h-1 w-full min-w-0 flex-1 cursor-pointer appearance-none rounded-pill bg-ms-line accent-[var(--ms-copper)]"
+              className="h-1 w-full min-w-0 flex-1 cursor-pointer accent-[var(--ms-copper)]"
               aria-label="Trim de saída"
             />
             <span className="ms-data w-10 text-right text-[12px] text-ms-text">{percent}%</span>
