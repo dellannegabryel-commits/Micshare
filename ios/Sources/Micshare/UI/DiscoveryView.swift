@@ -1,3 +1,4 @@
+import MicshareWire
 import SwiftUI
 
 /// Lista de PCs descobertos + botão de atualizar.

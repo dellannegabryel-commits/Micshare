@@ -1,6 +1,6 @@
 import Foundation
+import MicshareWire
 import Testing
-@testable import MicshareWire
 
 /// Contrato do wire format (header de 16 bytes BE + PCM little-endian) e do JSON de controle.
 @Suite struct ProtocolTests {

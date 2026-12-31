@@ -2,7 +2,7 @@ import Foundation
 
 /// Mensagens do canal de controle (WebSocket JSON, discriminador `t`).
 /// Espelho de `pc/src-tauri/src/protocol/ctrl.rs`.
-enum ControlMessage {
+public enum ControlMessage: Sendable {
     case hello(version: UInt8, token: String, sampleRate: Int, channels: UInt8, codec: String, frameMs: UInt16, codecs: [String])
     case welcome(sessionId: String, audioPort: UInt16, targetBufferMs: UInt16, codec: String, muted: Bool, volume: Float)
     case mute(Bool)
@@ -17,7 +17,7 @@ enum ControlMessage {
     case codec(String)
 
     /// Serializa para o formato esperado pelo PC (camelCase, `t` discriminador).
-    func json() -> String {
+    public func json() -> String {
         let object: [String: Any]
         switch self {
         case let .hello(version, token, sampleRate, channels, codec, frameMs, codecs):
@@ -51,7 +51,7 @@ enum ControlMessage {
     }
 
     /// Decodifica uma mensagem do PC. Campos desconhecidos são ignorados (evolução do wire).
-    static func parse(_ text: String) -> ControlMessage? {
+    public static func parse(_ text: String) -> ControlMessage? {
         guard let data = text.data(using: .utf8),
               let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let type = object["t"] as? String else { return nil }

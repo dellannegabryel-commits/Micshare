@@ -11,7 +11,7 @@ import Foundation
 /// Foundation-only de propósito: vive no pacote de wire para ser testado no
 /// Linux, sem AVFoundation e sem Mac. Espelho de `OpusPacket.kt` (Android) e
 /// da tabela do `protocol/audio.rs` (PC).
-enum OpusPacket {
+public enum OpusPacket {
 
     /// Duração de cada config em unidades de 1/8 ms (2.5 ms = 20).
     /// `-1` marca os configs reservados (28...31).
@@ -41,7 +41,7 @@ enum OpusPacket {
     /// `code == 3` traz a contagem num octeto extra; o gate recusa — um pacote
     /// agregado nunca é o que uma codificação de 10 ms produz, e aceitá-lo
     /// abriria porta para durações que não podemos conferir.
-    static func frameCount(_ packet: Data, offset: Int = 0) -> Int? {
+    public static func frameCount(_ packet: Data, offset: Int = 0) -> Int? {
         guard offset >= 0, offset < packet.count else { return nil }
         let toc = Int(packet[packet.startIndex + offset])
         switch toc & 0x03 {
@@ -52,7 +52,7 @@ enum OpusPacket {
     }
 
     /// `true` se o bit de estéreo está desligado.
-    static func isMono(_ packet: Data, offset: Int = 0) -> Bool {
+    public static func isMono(_ packet: Data, offset: Int = 0) -> Bool {
         guard offset >= 0, offset < packet.count else { return false }
         let toc = Int(packet[packet.startIndex + offset])
         return (toc >> 2) & 1 == 0
@@ -60,7 +60,7 @@ enum OpusPacket {
 
     /// Amostras por canal que o pacote representa, ou `nil` se o TOC for
     /// inválido/reservado.
-    static func samples(_ packet: Data, offset: Int = 0, sampleRate: Int = 48_000) -> Int? {
+    public static func samples(_ packet: Data, offset: Int = 0, sampleRate: Int = 48_000) -> Int? {
         guard offset >= 0, offset < packet.count else { return nil }
         let toc = Int(packet[packet.startIndex + offset])
         let config = toc >> 3
@@ -72,27 +72,27 @@ enum OpusPacket {
     }
 
     /// `true` se o pacote é exatamente um frame mono de 10 ms — o que o PC aceita.
-    static func isTenMsMono(_ packet: Data, offset: Int = 0, sampleRate: Int = 48_000) -> Bool {
+    public static func isTenMsMono(_ packet: Data, offset: Int = 0, sampleRate: Int = 48_000) -> Bool {
         isMono(packet, offset: offset) && samples(packet, offset: offset, sampleRate: sampleRate) == 480
     }
 
     /// TOC sintético para testes: config + estéreo + code de frames.
-    static func toc(config: Int, stereo: Bool = false, code: Int = 0) -> UInt8 {
+    public static func toc(config: Int, stereo: Bool = false, code: Int = 0) -> UInt8 {
         UInt8((config << 3) | (stereo ? 4 : 0) | (code & 3))
     }
 }
 
 /// Plano de codec do cliente: o que o usuário pode escolher deriva do que foi
 /// **comprovado**, não do que a API promete. Espelho de `CodecPlanner.kt`.
-enum CodecProof: Equatable {
+public enum CodecProof: Equatable, Sendable {
     case proven(detail: String)
     case notProven(reason: String)
 }
 
-enum CodecPlanner {
+public enum CodecPlanner {
 
     /// Codecs listáveis no seletor: PCM sempre; Opus só com prova.
-    static func availableCodecs(_ proof: CodecProof) -> [String] {
+    public static func availableCodecs(_ proof: CodecProof) -> [String] {
         switch proof {
         case .proven: return [MicshareProtocol.codecPCM16, MicshareProtocol.codecOpus]
         case .notProven: return [MicshareProtocol.codecPCM16]
@@ -100,17 +100,17 @@ enum CodecPlanner {
     }
 
     /// Lista que vai em `hello.codecs` (o PC só concede o que está aqui).
-    static func helloCodecs(_ proof: CodecProof) -> [String] {
+    public static func helloCodecs(_ proof: CodecProof) -> [String] {
         availableCodecs(proof)
     }
 
     /// Converte a escolha em pedido; desconhecido ou não comprovado vira PCM.
-    static func planFor(requested: String, proof: CodecProof) -> String {
+    public static func planFor(requested: String, proof: CodecProof) -> String {
         availableCodecs(proof).contains(requested) ? requested : MicshareProtocol.codecPCM16
     }
 
     /// Rótulo para a UI. Codec desconhecido aparece cru: mentir esconde bug.
-    static func label(_ codec: String) -> String {
+    public static func label(_ codec: String) -> String {
         switch codec {
         case MicshareProtocol.codecOpus: return "Opus 24 kbit/s"
         case MicshareProtocol.codecPCM16: return "PCM s16le"
@@ -119,14 +119,14 @@ enum CodecPlanner {
     }
 
     /// Por que Opus não aparece (`nil` quando está disponível).
-    static func unavailableReason(_ proof: CodecProof) -> String? {
+    public static func unavailableReason(_ proof: CodecProof) -> String? {
         if case let .notProven(reason) = proof { return reason }
         return nil
     }
 
     /// Julga os pacotes produzidos pelo probe. Regra separada do AVFoundation
     /// para ser testável na JVM... aqui, no Linux.
-    static func judge(
+    public static func judge(
         _ packets: [Data],
         framesExpected: Int = 50,
         sampleRate: Int = 48_000,

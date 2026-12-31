@@ -1,4 +1,5 @@
 import Foundation
+import MicshareWire
 import Network
 
 /// Canal de controle WebSocket (JSON) com o PC: `hello` → `welcome`,

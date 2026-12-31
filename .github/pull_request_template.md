@@ -12,7 +12,6 @@ Marque o que rodou de verdade:
 - [ ] `cd mobile && ./gradlew :app:test`
 - [ ] `cd mobile && ./gradlew :app:externalNativeBuildDebug` (CMake/NDK)
 - [ ] `cd ios/wire-tests && swift test`
-- [ ] `node scripts/check-ios-wire-sync.mjs`
 - [ ] Hardware: rodou no aparelho (Android/iOS) e no PC
 -->
 

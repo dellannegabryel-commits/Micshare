@@ -1,5 +1,6 @@
 import AVFoundation
 import Foundation
+import MicshareWire
 
 /// Encoder Opus do iOS usando o codec nativo da Apple (`kAudioFormatOpus`),
 /// sem vendorizar libopus: o AudioToolbox expõe um encoder Opus desde iOS 17, e

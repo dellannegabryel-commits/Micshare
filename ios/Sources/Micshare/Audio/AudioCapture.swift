@@ -1,5 +1,6 @@
 import AVFoundation
 import Foundation
+import MicshareWire
 
 /// Um frame capturado: PCM s16le + timestamp no domínio u32 do `capture_ts`.
 struct CapturedFrame {

@@ -177,6 +177,10 @@ Micshare/
 │       ├── protocol/              # header e mensagens de controle (espelho do Rust)
 │       ├── ui/                   # Compose: MainScreen, DiscoverySection, SessionSection, AudioInputSection
 │       └── viewmodel/             # MainViewModel (descoberta → sessão → streaming)
+├── ios/                           # app cliente iOS (Swift, build por xtool)
+│   ├── MicshareWire/              # contrato do wire — módulo compartilhado, testável no Linux
+│   ├── Sources/Micshare/          # Audio (AVAudioEngine + encoder Opus nativo), Network, Session, UI
+│   └── wire-tests/                # testes do contrato do wire (rodam no Linux, sem Mac)
 ├── assets/
 │   └── icon-source.png            # master do ícone (1024x1024) — fonte de todos os derivados
 ├── scripts/

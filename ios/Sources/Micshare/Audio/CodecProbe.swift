@@ -1,4 +1,5 @@
 import Foundation
+import MicshareWire
 
 /// Probe de codec do iOS: cria o encoder Opus nativo e codifica 50 frames de
 /// senoide sintética, exigindo mono + exatamente 10 ms em todos.

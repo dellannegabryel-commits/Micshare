@@ -244,9 +244,10 @@ Micshare/
 │       ├── ui/                    # Compose: MainScreen, DiscoverySection, SessionSection
 │       └── viewmodel/             # MainViewModel (descoberta → sessão → streaming)
 ├── ios/                      # cliente iOS (Swift, build por xtool)
-│   ├── Sources/Micshare/       # Audio (AVAudioEngine + OpusEncoder nativo), Network, Protocol, Session, UI
-│   └── wire-tests/             # pacote Foundation-only: contrato do wire testável no Linux
-└── scripts/                  # set-version.mjs, generate-icons.py, onset-diff.py, install-vbcable.ps1, check-ios-wire-sync.mjs
+│   ├── MicshareWire/          # pacote Foundation-only: o contrato do wire (fonte única)
+│   ├── Sources/Micshare/       # Audio (AVAudioEngine + OpusEncoder nativo), Network, Session, UI
+│   └── wire-tests/             # testes do contrato do wire, testáveis no Linux
+└── scripts/                  # set-version.mjs, generate-icons.py, onset-diff.py, install-vbcable.ps1
 ```
 
 O wire format tem **três** implementações — Rust, Kotlin e Swift — e o contrato
@@ -254,9 +255,12 @@ entre elas é fixado por testes (`pc/src-tauri/src/protocol/audio.rs`,
 `mobile/app/src/test/.../ProtocolContractTest.kt` e
 `ios/wire-tests/Tests/MicshareWireTests/`). A quarta cópia em TypeScript foi
 removida na v0.5.0: ela não era importada por ninguém e só testava a si mesma.
-No iOS o código de wire existe em duas cópias idênticas (o target do app e o
-pacote testável no Linux) porque `Sources/Micshare` importa AVFoundation/Network;
-`scripts/check-ios-wire-sync.mjs` falha no CI se elas divergirem.
+No iOS o código de wire é o módulo `MicshareWire`: o target do app e o pacote
+de testes consomem o **mesmo** módulo, então o que os testes verificam no
+Linux é literalmente o que roda no iPhone. O módulo é Foundation-only de
+propósito (o resto do app depende de AVFoundation/Network e só compila no
+macOS), e é um pacote separado — e não um produto do app — porque o xtool
+rejeita pacotes com mais de um produto de biblioteca.
 
 `pc/` é o servidor principal: `npm --prefix pc run tauri:dev` para desenvolvimento, `npm --prefix pc run tauri:build` gera instaladores MSI/NSIS.
 Não começamos por UI: a UI de um app de áudio é uma tela com 3 controles, o risco está no áudio.
@@ -337,7 +341,7 @@ No MVP:
 ## 13. Testes
 
 - **Unitário (obrigatório):** `protocol` (Rust) — encode/decode round-trip, rejeição de magic/versão/len inválidos; `jitterBuffer` com relógio fake cobrindo reordenação, gap, burst de perda, underrun, PLC com fade e flush por profundidade; `latency` — mediana e p95 da janela.
-- **Contrato cruzado:** `ProtocolContractTest.kt` valida os bytes do header e o JSON de controle contra o formato do Rust; `ios/wire-tests` faz o mesmo do lado Swift e roda no Linux (`swift test`), com `scripts/check-ios-wire-sync.mjs` falhando se as duas cópias do wire iOS divergirem.
+- **Contrato cruzado:** `ProtocolContractTest.kt` valida os bytes do header e o JSON de controle contra o formato do Rust; `ios/wire-tests` faz o mesmo do lado Swift e roda no Linux (`swift test`) contra o mesmo módulo `MicshareWire` que o app iOS consome — não há cópia para divergir.
 - **Integração local:** servidor UDP + cliente fake em `127.0.0.1` enviando 500 frames, assert de frames recebidos / gaps contados / buffer estabilizado.
 - **Codec:** `audio::codec::tests` no PC (autoteste do libopus, célula por sessão, duração errada rejeitada); `OpusPacketTest.kt`/`CodecPlanTest.kt` na JVM (TOC de 10/20/2.5/5 ms, estéreo, code agregado, configs reservados) e os equivalentes em Swift. `opus_decodifica_o_fixture_vindo_do_jni_android` decodifica um pacote produzido pelo JNI do Android, provando a interop sem aparelho.
 - **Simulação de rede ruim:** `pc/src-tauri/examples/lossy_client.rs` (`--drop-pct`, `--jitter-ms`, `--count`, `--codec pcm16|opus`) — sem depender de `tc/netem` (não existe no Windows).

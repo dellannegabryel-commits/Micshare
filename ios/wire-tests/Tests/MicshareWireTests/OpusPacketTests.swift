@@ -1,6 +1,6 @@
 import Foundation
+import MicshareWire
 import Testing
-@testable import MicshareWire
 
 /// Contrato do gate de codec no iOS: o parser de TOC e o plano derivado da
 /// prova. Espelho dos testes JVM (`OpusPacketTest`, `CodecPlanTest`) — as três

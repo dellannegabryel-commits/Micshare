@@ -1,3 +1,4 @@
+import MicshareWire
 import SwiftUI
 
 /// Painel da sessão ativa: status do PC, mute/volume e estatísticas.

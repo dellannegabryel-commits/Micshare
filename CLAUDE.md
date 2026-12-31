@@ -51,9 +51,10 @@ Micshare/
 │       ├── protocol/             # header e mensagens de controle (espelho do Rust)
 │       ├── ui/                   # Compose: MainScreen, DiscoverySection, SessionSection, AudioInputSection
 │       └── viewmodel/            # MainViewModel (descoberta → sessão → streaming)
-├── ios/                          # Cliente iOS (Swift, xtool) — Package.swift sem dependências
-│   ├── Sources/Micshare/         # Audio (AVAudioEngine + OpusEncoder nativo), Network, Protocol, Session, UI
-│   └── wire-tests/               # pacote Foundation-only: contrato do wire testável no Linux
+├── ios/                          # Cliente iOS (Swift, xtool)
+│   ├── MicshareWire/             # pacote Foundation-only: o contrato do wire (fonte única, testável no Linux)
+│   ├── Sources/Micshare/         # Audio (AVAudioEngine + OpusEncoder nativo), Network, Session, UI
+│   └── wire-tests/               # testes do contrato do wire (rodam no Linux)
 ├── assets/
 │   └── icon-source.png           # Master artwork (1024x1024) for the app icons
 └── scripts/
@@ -174,7 +175,7 @@ cd mobile
 - Run single test: `cargo test jitter -- --nocapture`
 - Network simulation: `cd pc/src-tauri && cargo run --example lossy_client -- --codec opus --drop-pct 20 --jitter-ms 30 --count 600` (validates PLC/fade under Opus; `--codec pcm16` is the default)
 - Codec gate: `cd pc/src-tauri && cargo test self_test_prova -- --nocapture` prints the embedded libopus version; `cargo test fixture_vindo` proves the PC decodes packets produced by the Android JNI path
-- iOS wire contract (no Mac needed): `cd ios/wire-tests && swift test`, plus `node scripts/check-ios-wire-sync.mjs`, which fails if the two copies of the iOS wire code diverge
+- iOS wire contract (no Mac needed): `cd ios/wire-tests && swift test` — the tests run against the shared `ios/MicshareWire` module, the same one the iOS app links
 - Mobile tests: `cd mobile && ./gradlew :app:test` — unit tests only
 - Mobile requires a physical device for capture (foreground service + `AudioRecord`)
 - Tauri dev: `npm --prefix pc run tauri:dev` — full app with hot reload

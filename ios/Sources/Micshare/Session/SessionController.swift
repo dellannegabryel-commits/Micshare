@@ -1,5 +1,6 @@
 import AVFoundation
 import Foundation
+import MicshareWire
 
 enum Phase: String {
     case idle, connecting, connected, streaming

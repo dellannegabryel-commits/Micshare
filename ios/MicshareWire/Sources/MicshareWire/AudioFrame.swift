@@ -2,22 +2,22 @@ import Foundation
 
 /// Header binário de 16 bytes Big-Endian + payload (PCM s16le ou um pacote Opus).
 /// Espelho de `pc/src-tauri/src/protocol/audio.rs`.
-enum AudioFrame {
-    static let headerLen = 16
-    static let magic: UInt16 = 0x4D53
-    static let version: UInt8 = 1
-    static let flagSilence: UInt8 = 0x01
-    static let flagMuted: UInt8 = 0x02
+public enum AudioFrame {
+    public static let headerLen = 16
+    public static let magic: UInt16 = 0x4D53
+    public static let version: UInt8 = 1
+    public static let flagSilence: UInt8 = 0x01
+    public static let flagMuted: UInt8 = 0x02
 
     /// Codec do payload no header.
-    static let codecPcm16: UInt8 = 0
-    static let codecOpus: UInt8 = 1
+    public static let codecPcm16: UInt8 = 0
+    public static let codecOpus: UInt8 = 1
 
     /// Payload máximo aceito (evita estouro de MTU).
-    static let maxPayloadLen = 1472
+    public static let maxPayloadLen = 1472
 
     /// Monta o datagrama PCM. `pcm` é um array de amostras Int16.
-    static func encode(seq: UInt32, captureTsMs: UInt32, flags: UInt8, pcm: [Int16]) -> Data {
+    public static func encode(seq: UInt32, captureTsMs: UInt32, flags: UInt8, pcm: [Int16]) -> Data {
         var payload = Data(capacity: pcm.count * 2)
         for sample in pcm {
             appendLE(UInt16(bitPattern: sample), to: &payload)
@@ -35,7 +35,7 @@ enum AudioFrame {
     ///
     /// Um datagrama carrega **um** pacote: o `seq` continua adiantando de 1 em
     /// 1 frame de 10 ms, e o jitter buffer do PC não precisa saber o que é Opus.
-    static func encodePayload(
+    public static func encodePayload(
         seq: UInt32,
         captureTsMs: UInt32,
         flags: UInt8 = 0,
@@ -56,19 +56,19 @@ enum AudioFrame {
     }
 
     /// Frame decodificado — usado pelos testes de contrato.
-    struct Decoded {
-        var flags: UInt8
-        var seq: UInt32
-        var captureTsMs: UInt32
-        var channels: UInt8
-        var codec: UInt8
-        var payload: Data
+    public struct Decoded: Sendable {
+        public var flags: UInt8
+        public var seq: UInt32
+        public var captureTsMs: UInt32
+        public var channels: UInt8
+        public var codec: UInt8
+        public var payload: Data
     }
 
     /// Decodifica um datagrama, aplicando a mesma validação estrita do PC:
     /// magic, versão, `payload_len` contra o tamanho real, canais e codec.
     /// `nil` = datagrama fora do contrato (nunca uma queda silenciosa para PCM).
-    static func decode(_ data: Data) -> Decoded? {
+    public static func decode(_ data: Data) -> Decoded? {
         guard data.count >= headerLen else { return nil }
         let bytes = [UInt8](data)
         guard UInt16(bytes[0]) << 8 | UInt16(bytes[1]) == magic else { return nil }

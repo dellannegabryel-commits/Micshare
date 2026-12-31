@@ -1,4 +1,5 @@
 import Foundation
+import MicshareWire
 import Network
 
 /// Escuta o beacon UDP do PC na porta 41234 e envia probes periódicos
