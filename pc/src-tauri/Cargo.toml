@@ -14,7 +14,7 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 tauri = { version = "2.12", features = [] }
-tokio = { version = "1.54", features = ["macros", "rt-multi-thread", "net", "sync", "time"] }
+tokio = { version = "1.55", features = ["macros", "rt-multi-thread", "net", "sync", "time"] }
 cpal = "0.18"
 tokio-tungstenite = "0.30"
 byteorder = "1.5"
