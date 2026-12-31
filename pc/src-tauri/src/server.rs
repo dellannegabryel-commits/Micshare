@@ -40,17 +40,24 @@ pub struct HostInfo {
     pub audio_port: u16,
     /// Porta do controle (WebSocket).
     pub control_port: u16,
+    /// `true` quando o ícone de bandeja existe.
+    ///
+    /// A UI usa isso para não oferecer "enviar para a bandeja" quando não há
+    /// bandeja: esconder a janela sem ícone para trazê-la de volta é o
+    /// caminho para o usuário perder o console.
+    pub tray: bool,
 }
 
 /// Monta a identidade do host a partir da configuração.
 #[must_use]
-pub fn host_info(config: &ServerConfig) -> HostInfo {
+pub fn host_info(config: &ServerConfig, tray: bool) -> HostInfo {
     HostInfo {
         name: config.name.clone().unwrap_or_else(default_host_name),
         ip: crate::discovery::targets::local_ipv4().map(|ip| ip.to_string()),
         discovery_port: crate::protocol::DISCOVERY_PORT,
         audio_port: config.audio_port,
         control_port: config.ctrl_port,
+        tray,
     }
 }
 

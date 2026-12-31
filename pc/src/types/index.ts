@@ -114,6 +114,8 @@ export interface HostInfo {
   discoveryPort: number;
   audioPort: number;
   controlPort: number;
+  /** `true` quando o ícone de bandeja existe (senão o botão fica desabilitado). */
+  tray: boolean;
 }
 
 /** Sessão de controle ativa (um celular conectado). */

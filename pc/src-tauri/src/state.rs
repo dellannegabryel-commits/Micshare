@@ -25,6 +25,8 @@ pub struct AppState {
     stats_emitter: RwLock<Option<tauri::async_runtime::JoinHandle<()>>>,
     /// Task emissoa de `meter-level` (mesma política do de stats).
     level_emitter: RwLock<Option<tauri::async_runtime::JoinHandle<()>>>,
+    /// `true` quando o ícone de bandeja foi criado com sucesso.
+    tray_ready: std::sync::atomic::AtomicBool,
 }
 
 impl AppState {
@@ -149,7 +151,16 @@ impl AppState {
     /// Funciona com o servidor parado: o topo do console mostra para onde
     /// o celular deve apontar mesmo antes de o servidor subir.
     pub async fn host_info(&self) -> crate::server::HostInfo {
-        crate::server::host_info(&self.config().await)
+        crate::server::host_info(
+            &self.config().await,
+            self.tray_ready.load(std::sync::atomic::Ordering::Relaxed),
+        )
+    }
+
+    /// Registra que o ícone de bandeja foi criado.
+    pub fn set_tray_ready(&self, ready: bool) {
+        self.tray_ready
+            .store(ready, std::sync::atomic::Ordering::Relaxed);
     }
 
     /// Expulsa a sessão de um IP (e barra o IP de voltar).

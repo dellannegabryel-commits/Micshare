@@ -161,7 +161,12 @@ export function TopBar({
         type="button"
         className="ms-btn px-2"
         onClick={hideToTray}
-        title="Enviar para a bandeja do sistema"
+        disabled={!host?.tray}
+        title={
+          host?.tray
+            ? 'Enviar para a bandeja do sistema'
+            : 'Bandeja indisponível — o ícone não pôde ser criado'
+        }
         aria-label="Enviar para a bandeja"
       >
         <Menu className="h-3.5 w-3.5" />

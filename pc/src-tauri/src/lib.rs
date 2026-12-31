@@ -42,7 +42,11 @@ pub fn run() {
         ])
         .setup(|app| {
             // Bandeja: o console volta a ser alcançável mesmo com a janela fechada.
-            tray::build(app.handle());
+            {
+                use tauri::Manager;
+                let ready = tray::build(app.handle());
+                app.state::<AppState>().set_tray_ready(ready);
+            }
 
             // Auto-start: inicia o servidor no launch e emite `server-status`.
             // Falhas ficam registradas em `AppState::last_error` para a UI exibir.

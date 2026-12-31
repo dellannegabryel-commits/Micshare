@@ -15,12 +15,15 @@ use tauri_plugin_tray::TrayIconBuilder;
 ///
 /// Erros aqui são logged e ignorados: a bandeja é conveniência, não
 /// pré-requisito para o áudio funcionar.
-pub fn build(app: &AppHandle) {
+///
+/// Retorna `true` quando o ícone existe — a UI usa isso para não oferecer
+/// "enviar para a bandeja" quando não há para onde voltar.
+pub fn build(app: &AppHandle) -> bool {
     let menu = match build_menu(app) {
         Ok(menu) => menu,
         Err(err) => {
             eprintln!("[tray] menu indisponível: {err}");
-            return;
+            return false;
         }
     };
 
@@ -42,7 +45,10 @@ pub fn build(app: &AppHandle) {
 
     if let Err(err) = builder.build(app) {
         eprintln!("[tray] falha ao criar o ícone: {err}");
+        return false;
     }
+
+    true
 }
 
 /// Monta o menu da bandeja.
