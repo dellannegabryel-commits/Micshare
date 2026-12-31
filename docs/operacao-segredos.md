@@ -130,10 +130,50 @@ git filter-repo --commit-callback '
 ' --force
 ```
 
-### 3.5 Caso 4 — remover um arquivo grande de terceiros (opcional)
+### 3.5 Caso 4 — remover artefatos de build do histórico (opcional, mas recomendado)
 
-Só com o mantenedor ciente — é o único caso em que o tamanho do repo muda de
-verdade:
+O histórico do Micshare carrega artefatos que **não são fonte** e que nunca
+precisaram estar versionados:
+
+| Caminho | Tamanho | Por que está lá |
+|---|---|---|
+| `packages/pc/dist-bin/micshare-pc.exe` | **97,6 MB** | build do Tauri commitado por engano |
+| `*/node_modules/*` | 23,1 MB | dependências instaladas |
+| `*/.gradle/*` | 6,4 MB | cache do Gradle |
+| `mobile-android/*` | 0,1 MB | pasta do app Android antigo, pré-`mobile/` |
+
+Medido: **94% do conteúdo do pack é isso**. Removendo, o clone cai de
+**48,9 MiB para 2,7 MiB** — sem tocar em nenhum arquivo do estado atual
+(a árvore do `HEAD` fica byte a byte igual).
+
+```bash
+cd micshare-clean.git
+
+git filter-repo \
+  --path-glob 'packages/pc/dist-bin/*' \
+  --path-glob '*/node_modules/*' \
+  --path-glob '*/.gradle/*' \
+  --path-glob 'mobile-android/*' \
+  --invert-paths --force
+```
+
+Conferência antes de publicar (as duas árvores precisam ser iguais):
+
+```bash
+git ls-tree -r HEAD --name-only | sort > /tmp/antes.txt
+# ... rodar o filter-repo ...
+git ls-tree -r HEAD --name-only | sort > /tmp/depois.txt
+diff /tmp/antes.txt /tmp/depois.txt && echo "árvore idêntica"
+```
+
+> Para **impedir que volte**, o `.gitignore` precisa cobrir esses caminhos.
+> Hoje ele cobre `node_modules/`, `.gradle/` e `dist/` — mas o `dist-bin/` e o
+> `mobile-android/` vieram de uma época em que esses caminhos ainda não
+> existiam. O `mobile-android/` não existe mais no repositório.
+
+### 3.6 Caso 5 — remover um vendorizado grande (opcional)
+
+Só com o mantenedor ciente:
 
 ```bash
 cd micshare-clean.git
@@ -144,7 +184,7 @@ git filter-repo --path mobile/third_party/opus --invert-paths --force
 `add_subdirectory` do libopus). Só faz sentido junto com a estratégia de
 re-vendorizar descrita em `mobile/third_party/opus/UPSTREAM.md`.
 
-### 3.6 Publicar
+### 3.7 Publicar
 
 ```bash
 cd micshare-clean.git
@@ -157,16 +197,18 @@ git remote add origin https://github.com/dellannegabryel-commits/Micshare.git
 git push --force --mirror origin
 ```
 
-Se houver **tags** que precisam sumir junto:
+O `--mirror` reescreve **todas** as refs: branches e tags. Para uma branch
+só, prefira o `--force-with-lease`, que recusa o push se o remoto mudou
+debaixo dos seus pés:
 
 ```bash
-git push origin --delete <tag-antiga>
+git push --force-with-lease=refs/heads/main:<sha-esperado-do-origin> origin main
 ```
 
-Depois do `--force --mirror`, os **GitHub Actions Secrets não mudam** — por
-isso a rotação da seção 2 é obrigatória e independente.
+Depois do force-push, os **GitHub Actions Secrets não mudam** — por isso a
+rotação da seção 2 é obrigatória e independente.
 
-### 3.7 Limpeza local
+### 3.8 Limpeza local
 
 ```bash
 # apaga o clone antigo (que tem o segredo no .git) e o mirror limpo
@@ -174,7 +216,7 @@ rm -rf ~/path/para/o/clone/antigo
 rm -rf micshare-clean.git
 ```
 
-### 3.8 O que ainda pode sobrar no GitHub
+### 3.9 O que ainda pode sobrar no GitHub
 
 Mesmo depois do `--force --mirror`:
 
