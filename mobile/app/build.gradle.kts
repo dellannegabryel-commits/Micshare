@@ -111,7 +111,7 @@ dependencies {
     val activityCompose = "androidx.activity:activity-compose:1.9.1"
     val viewModelCompose = "androidx.lifecycle:lifecycle-viewmodel-compose:2.8.2"
     val lifecycleRuntimeCompose = "androidx.lifecycle:lifecycle-runtime-compose:2.8.2"
-    val coreKtx = "androidx.core:core-ktx:1.13.1"
+    val coreKtx = "androidx.core:core-ktx:1.20.0"
     val coroutines = "org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1"
     val serialization = "org.jetbrains.kotlinx:kotlinx-serialization-json:1.6.3"
     val datastore = "androidx.datastore:datastore-preferences:1.1.1"
