@@ -4,6 +4,7 @@ use std::net::{IpAddr, Ipv4Addr};
 use std::sync::{Arc, Mutex};
 
 use micshare_pc_ui_lib::audio::{
+    LevelMeter,
     AllowedSources, CHANNELS, FRAME_MS, FRAME_SAMPLES, JitterBuffer, RemoteGain, SessionCodecs,
     VOLUME_UNITY, build_frame, build_frame_codec, receive_frames,
 };
@@ -77,7 +78,7 @@ async fn frame_udp_chega_ao_jitter_buffer() {
         allow_localhost(),
         None,
         codecs(),
-        std::sync::Arc::new(crate::audio::LevelMeter::new()),
+        std::sync::Arc::new(LevelMeter::new()),
     ));
 
     let sender = UdpSocket::bind(("127.0.0.1", 0)).await.unwrap();
@@ -112,7 +113,7 @@ async fn datagrama_invalido_e_descartado() {
         allow_localhost(),
         None,
         codecs(),
-        std::sync::Arc::new(crate::audio::LevelMeter::new()),
+        std::sync::Arc::new(LevelMeter::new()),
     ));
 
     let sender = UdpSocket::bind(("127.0.0.1", 0)).await.unwrap();
@@ -141,7 +142,7 @@ async fn frame_de_codec_nao_negociado_e_descartado_e_contado() {
         allow_localhost(),
         None,
         codecs(),
-        std::sync::Arc::new(crate::audio::LevelMeter::new()),
+        std::sync::Arc::new(LevelMeter::new()),
     ));
 
     let sender = UdpSocket::bind(("127.0.0.1", 0)).await.unwrap();
@@ -288,7 +289,7 @@ async fn canal_um_e_frame_por_frame() {
         allow_localhost(),
         None,
         codecs(),
-        std::sync::Arc::new(crate::audio::LevelMeter::new()),
+        std::sync::Arc::new(LevelMeter::new()),
     ));
 
     let sender = UdpSocket::bind(("127.0.0.1", 0)).await.unwrap();
@@ -333,7 +334,7 @@ async fn frame_de_ip_sem_sessao_e_descartado() {
         Arc::clone(&allowed),
         None,
         codecs(),
-        std::sync::Arc::new(crate::audio::LevelMeter::new()),
+        std::sync::Arc::new(LevelMeter::new()),
     ));
 
     // 127.0.0.2 é loopback válido e diferente de 127.0.0.1.
@@ -403,7 +404,7 @@ async fn volume_do_celular_aplica_no_ingest() {
         allow_localhost(),
         None,
         codecs(),
-        std::sync::Arc::new(crate::audio::LevelMeter::new()),
+        std::sync::Arc::new(LevelMeter::new()),
     ));
 
     let sender = UdpSocket::bind(("127.0.0.1", 0)).await.unwrap();
@@ -455,7 +456,7 @@ async fn mute_do_celular_zera_o_ingest() {
         allow_localhost(),
         None,
         codecs(),
-        std::sync::Arc::new(crate::audio::LevelMeter::new()),
+        std::sync::Arc::new(LevelMeter::new()),
     ));
 
     let sender = UdpSocket::bind(("127.0.0.1", 0)).await.unwrap();
