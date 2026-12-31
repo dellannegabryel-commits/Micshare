@@ -183,6 +183,7 @@ async fn pacote_opus_decodificado_entra_no_jitter_buffer() {
         allow_localhost(),
         None,
         Arc::clone(&cell),
+        Arc::new(LevelMeter::new()),
     ));
 
     let sender = UdpSocket::bind(("127.0.0.1", 0)).await.unwrap();
@@ -236,6 +237,7 @@ async fn pacote_opus_corrompido_nao_injeta_silencio() {
         allow_localhost(),
         None,
         Arc::clone(&cell),
+        Arc::new(LevelMeter::new()),
     ));
 
     let sender = UdpSocket::bind(("127.0.0.1", 0)).await.unwrap();
