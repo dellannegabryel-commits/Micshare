@@ -16,7 +16,7 @@ tauri-build = { version = "2", features = [] }
 # A bandeja é feature do próprio Tauri 2 (feature `tray-icon`), não plugin
 # separado: `tauri::tray::TrayIconBuilder` e o módulo `tray` do crate.
 tauri = { version = "2.12", features = ["tray-icon"] }
-tokio = { version = "1.54", features = ["macros", "rt-multi-thread", "net", "sync", "time"] }
+tokio = { version = "1.55", features = ["macros", "rt-multi-thread", "net", "sync", "time"] }
 cpal = "0.18"
 tokio-tungstenite = "0.30"
 byteorder = "1.5"
@@ -24,7 +24,7 @@ futures-util = "0.3"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 hostname = "0.4"
-if-addrs = "0.15"
+if-addrs = "0.16"
 open = "5"
 # Decodificador Opus do pipeline de ingest (fase 8). Build `bundled`: compila
 # o libopus em C via cmake — o mesmo C que o Android vendors em

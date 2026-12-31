@@ -25,6 +25,12 @@
 - **`.gitattributes`**: `* text=auto eol=lf` em vez de só o `gradlew`. O índice já era 100% LF, mas um checkout no Windows (core.autocrlf) reintroduzia CRLF nos scripts
 - **`docs/`**: nomes em ASCII/kebab-case (`briefing-original.md`) e documentos já concluídos movidos para `docs/archive/` (resultado da sprint 1, plano de correções do painel de controle)
 - **Lockfiles**: `pnpm-lock.yaml` e `pnpm-workspace.yaml` removidos. O npm é o package manager oficial (README, CI, `set-version.mjs`) e os dois lockfiles já divergiam
+- **Dependências atualizadas** (PRs do Dependabot revisados): `tauri` 2.12.5 → 2.13.1 (crate e CLI juntos, para não deixar a CLI defasada em relação ao crate), `@tauri-apps/plugin-store` 2.5.0 → 2.5.1, `@tauri-apps/cli` 2.12.4 → 2.13.1, `lucide-react` 0.447 → 1.96.0, `tailwind-merge` 2.6.1 → 3.7.3, `serde` 1.0.229 → 1.0.230, `serde_json` 1.0.154 → 1.0.157, `if-addrs` 0.15 → 0.16
+
+### Fixed
+
+- **`scripts/set-version.mjs`** sincronizava só duas das três versões do `package-lock.json` (a do topo e a de `packages[""]`), deixando `packages.pc` para trás — o lockfile ficava com a versão antiga do workspace. O `--check` também não pegava a divergência. Agora os três têm de concordar
+- **O job Node do CI não buildava o frontend**: rodava só `tsc --noEmit`, que não vê CSS. O PR do Tailwind v4 passou no CI e quebrou o `vite build` — a quebra só apareceria no release. O job agora roda `npm --prefix pc run build` também
 
 ### Removed
 

@@ -34,6 +34,11 @@ const CARGO_LOCK_VERSION = /(\[\[package\]\]\r?\nname = "micshare-pc-ui"\r?\nver
 // package-lock.json: versão do pacote raiz (top-level) e do workspace raiz.
 const LOCK_ROOT_VERSION = /^\s*"version"\s*:\s*"([^"]+)"/m;
 const LOCK_WORKSPACE_VERSION = /("packages"\s*:\s*\{\s*\n\s*""\s*:\s*\{\s*\n\s*"name"\s*:\s*"[^"]+",\s*\n\s*"version"\s*:\s*")([^"]+)(")/;
+// O workspace "pc" também tem entrada própria no lockfile (`packages.pc`),
+// com a versão do `pc/package.json`. Sem esta regra o lockfile ficava com
+// a versão antiga do workspace e o `npm ci` reclamava do lockfile fora de
+// sincronia com o manifesto.
+const LOCK_PC_WORKSPACE_VERSION = /("pc"\s*:\s*\{\s*\n\s*"name"\s*:\s*"micshare-pc-ui",\s*\n\s*"version"\s*:\s*")([^"]+)(")/;
 
 const EDITORS = {
   'pc/src-tauri/Cargo.toml': {
@@ -65,12 +70,15 @@ const EDITORS = {
     get: (c) => {
       const root = c.match(LOCK_ROOT_VERSION)?.[1];
       const workspace = c.match(LOCK_WORKSPACE_VERSION)?.[2];
-      return root && workspace && root === workspace ? root : `${root ?? '?'}/${workspace ?? '?'}`;
+      const pcWorkspace = c.match(LOCK_PC_WORKSPACE_VERSION)?.[2];
+      if (root && workspace && root === workspace && pcWorkspace === root) return root;
+      return [root, workspace, pcWorkspace].map((v) => v ?? '?').join('/');
     },
     set: (c, v) =>
       c
         .replace(/^(\s*"version"\s*:\s*")[^"]+(")/m, `$1${v}$2`)
-        .replace(LOCK_WORKSPACE_VERSION, `$1${v}$3`),
+        .replace(LOCK_WORKSPACE_VERSION, `$1${v}$3`)
+        .replace(LOCK_PC_WORKSPACE_VERSION, `$1${v}$3`),
   },
 
   'mobile/app/build.gradle.kts': {
