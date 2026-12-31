@@ -1,4 +1,0 @@
-packages:
-  - pc
-allowBuilds:
-  esbuild: true
