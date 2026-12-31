@@ -172,10 +172,11 @@ Micshare/
 │   └── app/src/main/java/com/micshare/
 │       ├── audio/                 # AudioCapture, AudioCaptureService, AudioEffects (AEC/NS),
 │       │                          # AudioSourcePlan, CaptureClock, CaptureConfig, FrameAssembler,
-│       │                          # MicDevices, StatusThrottle, StreamingStatus, TestTone, WakeLockPolicy
+│       │                          # MicDevices, StatusThrottle, StreamingStatus, TestTone, WakeLockPolicy,
+│       │                          # LevelMeter (pico/RMS em dBFS)
 │       ├── network/               # AudioSender (UDP), ControlClient (WS), BeaconListener
 │       ├── protocol/              # header e mensagens de controle (espelho do Rust)
-│       ├── ui/                   # Compose: MainScreen, DiscoverySection, SessionSection, AudioInputSection
+│       ├── ui/                   # Compose: tela única "Transmissor de Bolso" (console, anel de nível)
 │       └── viewmodel/             # MainViewModel (descoberta → sessão → streaming)
 ├── ios/                           # app cliente iOS (Swift, build por xtool)
 │   ├── MicshareWire/              # contrato do wire — módulo compartilhado, testável no Linux

@@ -24,6 +24,10 @@ data class StreamingStatus(
     val codec: String = Protocol.CODEC_PCM16,
     /** `true` se o app pediu Opus e teve de cair para PCM durante a stream. */
     val codecFallback: Boolean = false,
+    /** Pico do último bloco medido (dBFS, piso -60). */
+    val peakDb: Float = LevelMeter.FLOOR_DB,
+    /** RMS do último bloco medido (dBFS, piso -60). */
+    val rmsDb: Float = LevelMeter.FLOOR_DB,
 ) {
     /** Alias para compatibilidade com nomenclatura curta. */
     val fps: Int get() = framesPerSecond

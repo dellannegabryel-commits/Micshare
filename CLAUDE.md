@@ -57,7 +57,8 @@ Micshare/
 │       ├── audio/                # AudioCapture, AudioCaptureService (foreground), AudioEffects (AEC/NS),
 │       │                          # AudioSourcePlan, CaptureClock, CaptureConfig, FrameAssembler,
 │       │                          # MicDevices, StatusThrottle, StreamingStatus, TestTone, WakeLockPolicy,
-│       │                          # OpusEncoder (JNI), OpusPacket + CodecProbe + CodecPlan (gate do seletor)
+│       │                          # LevelMeter (pico/RMS dBFS), OpusEncoder (JNI), OpusPacket + CodecProbe
+│       │                          # + CodecPlan (gate do seletor)
 │       ├── network/              # AudioSender (UDP), ControlClient (WS), BeaconListener
 │       ├── protocol/             # header e mensagens de controle (espelho do Rust)
 │       ├── ui/                   # Compose: tela única "Transmissor de Bolso"
@@ -192,6 +193,8 @@ cd mobile
 - Runs in a foreground service (`AudioCaptureService`); status is published at 2 Hz (`StatusThrottle`)
 - AEC/NS come from `android.media.audiofx` (`AudioEffects`); `AudioSourcePlan` picks them per source: `MIC` applies the available effects, `VOICE_COMMUNICATION` applies none (the HAL already processes), `UNPROCESSED` stays raw
 - `MicDevices` lists input devices (`getDevices(GET_DEVICES_INPUTS)`) and applies `record.setPreferredDevice`
+- `LevelMeter` measures the captured buffer (peak + RMS, dBFS floored at -60) and publishes it at 20 Hz on its own `StateFlow` (`AudioCaptureService.level` → `MainViewModel.level`) — only the console meter reads it, so the rest of the UI is not recomposed at frame rate
+- The two links are independent: the WS control link (`:41236`) can die while the UDP audio link (`:41235`) keeps sending (`Phase.ControlLost`). The phone only knows it is **emitting** — the PC's allowlist drops the IP when its control session ends, so the UI says "enviando sem confirmação", never "recebendo"
 - `TestTone` plays the 1 kHz beep used by the acoustic measurement (`scripts/onset-diff.py`)
 
 ## Current Status (v0.6.0)

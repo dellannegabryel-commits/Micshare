@@ -45,6 +45,16 @@ import kotlinx.coroutines.isActive
 class AudioCaptureService : Service() {
 
     private val _status = MutableStateFlow(StreamingStatus())
+
+    /**
+     * Nível do áudio capturado, publicado em taxa alta (20 Hz).
+     *
+     * Fica fora do [StreamingStatus] de propósito: o status completo é
+     * publicado a 2 Hz (cada emissão vira uma recomposição inteira), e o
+     * medidor precisa ser reativo. Quem lê só o medidor não acorda o resto
+     * da tela.
+     */
+    private val _level = MutableStateFlow(AudioLevel.SILENCE)
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private var captureJob: Job? = null
@@ -72,6 +82,9 @@ class AudioCaptureService : Service() {
     inner class LocalBinder : Binder() {
         /** Estado atual do streaming. */
         val status: StateFlow<StreamingStatus> = _status.asStateFlow()
+
+        /** Nível capturado (pico/RMS em dBFS), atualizado a 20 Hz. */
+        val level: StateFlow<AudioLevel> = _level.asStateFlow()
 
         /** Liga ou desliga o mute (os frames continuam sendo enviados com a flag). */
         fun setMuted(muted: Boolean) {
@@ -169,12 +182,26 @@ class AudioCaptureService : Service() {
                 }
                 _status.update { it.copy(codec = codec) }
 
+                // Medidor do nível capturado. O cálculo é feito aqui, na
+                // thread do `AudioRecord` (que já é dedicada): o buffer do
+                // frame é lido **depois** de montado, fora do caminho de
+                // tempo real do áudio.
+                val meter = LevelMeter()
+                var lastLevelPublishMs = 0L
+
                 AudioCapture(
                     context = applicationContext,
                     source = audioSource,
                     deviceId = micDeviceId.takeIf { it != MicDevices.NO_DEVICE },
                     includeAgc = agcEnabled,
                 ).frames().collect { frame ->
+                    val measured = meter.measure(frame.pcm)
+                    val now = SystemClock.elapsedRealtime()
+                    if (now - lastLevelPublishMs >= LEVEL_PUBLISH_INTERVAL_MS) {
+                        lastLevelPublishMs = now
+                        _level.value = measured
+                    }
+
                     val flags = if (_status.value.muted) AudioFrame.FLAG_MUTED else 0
                     val seq = (sequence++ and 0xFFFFFFFFL).toInt()
                     // `val` local: `encoder` é var capturado pela closure e o
@@ -209,7 +236,6 @@ class AudioCaptureService : Service() {
                     sender.send(datagram)
                     framesSincePublish++
                     bytesSincePublish += datagram.size
-                    val now = SystemClock.elapsedRealtime()
                     if (throttle.shouldPublish(now)) {
                         val elapsed = (now - windowStart).coerceAtLeast(1)
                         val fps = (framesSincePublish * 1000L / elapsed).toInt()
@@ -218,6 +244,8 @@ class AudioCaptureService : Service() {
                                 framesSent = it.framesSent + framesSincePublish,
                                 bytesSent = it.bytesSent + bytesSincePublish,
                                 framesPerSecond = fps,
+                                peakDb = measured.peakDb,
+                                rmsDb = measured.rmsDb,
                             )
                         }
                         framesSincePublish = 0
@@ -270,6 +298,8 @@ class AudioCaptureService : Service() {
         serviceScope.coroutineContext.cancelChildren()
         releaseWakeLock()
         _status.update { it.copy(active = false) }
+        // Sem captura não há nível: o medidor volta ao piso (silêncio).
+        _level.value = AudioLevel.SILENCE
     }
 
     /** Sobe a notificação de foreground com o tipo `microphone`. */
@@ -318,6 +348,14 @@ class AudioCaptureService : Service() {
     companion object {
         /** Canal de notificações do streaming. */
         const val CHANNEL_ID = "micshare_streaming"
+
+        /**
+         * Intervalo entre publicações do nível (ms) — 20 Hz.
+         *
+         * O medidor precisa ser reativo, mas 100 Hz (um frame de 10 ms) é
+         * desperdício: cada emissão vira uma recomposição do Compose.
+         */
+        const val LEVEL_PUBLISH_INTERVAL_MS: Long = 50L
 
         /** ID da notificação de foreground. */
         const val NOTIFICATION_ID = 0x4D53

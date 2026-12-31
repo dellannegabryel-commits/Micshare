@@ -12,6 +12,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- Toques do botão de live/mute (curto ao subir, forte ao mutar). -->
+    <uses-permission android:name="android.permission.VIBRATE" />
     <!-- Runtime em API 31+: sem ela os microfones Bluetooth não aparecem. -->
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
 
