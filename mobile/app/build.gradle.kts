@@ -118,7 +118,7 @@ dependencies {
 
     // Ktor: cliente WebSocket do canal de controle (mesmo papel do
     // tokio-tungstenite no servidor Rust).
-    val ktor = "2.3.12"
+    val ktor = "3.6.3"
 
     implementation(composeBom)
     implementation(material3)
