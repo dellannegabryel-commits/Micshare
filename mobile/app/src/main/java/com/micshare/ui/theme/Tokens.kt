@@ -68,7 +68,7 @@ object MsType {
     val label = TextStyle(fontFamily = sans,fontSize = 11.sp,fontWeight = FontWeight.Medium,letterSpacing = 0.08.sp)
     val small = TextStyle(fontFamily = mono,fontSize = 12.sp,fontWeight = FontWeight.Regular,letterSpacing = 0.04.sp)
     val body = TextStyle(fontFamily = sans,fontSize = 13.sp,fontWeight = FontWeight.Regular,letterSpacing = 0.00.sp)
-    val title = TextStyle(fontFamily = sans,fontSize = 15.sp,fontWeight = FontWeight.Semibold,letterSpacing = 0.00.sp)
-    val display = TextStyle(fontFamily = sans,fontSize = 20.sp,fontWeight = FontWeight.Semibold,letterSpacing = -0.01.sp)
-    val hero = TextStyle(fontFamily = sans,fontSize = 28.sp,fontWeight = FontWeight.Semibold,letterSpacing = -0.02.sp)
+    val title = TextStyle(fontFamily = sans,fontSize = 15.sp,fontWeight = FontWeight.SemiBold,letterSpacing = 0.00.sp)
+    val display = TextStyle(fontFamily = sans,fontSize = 20.sp,fontWeight = FontWeight.SemiBold,letterSpacing = -0.01.sp)
+    val hero = TextStyle(fontFamily = sans,fontSize = 28.sp,fontWeight = FontWeight.SemiBold,letterSpacing = -0.02.sp)
 }

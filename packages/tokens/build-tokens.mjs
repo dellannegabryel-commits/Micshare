@@ -190,7 +190,9 @@ function buildKotlin() {
   ];
   for (const [name, size, weight, tracking] of styles) {
     const family = name === 'small' ? 'mono' : 'sans';
-    const weightName = weight.charAt(0).toUpperCase() + weight.slice(1);
+    // Compose: FontWeight.Regular / FontWeight.Medium / FontWeight.SemiBold
+    // (semiBold, não semibold — o nome da propriedade é semiBold no Compose).
+    const weightName = weight === 'semibold' ? 'SemiBold' : weight.charAt(0).toUpperCase() + weight.slice(1);
     lines.push(
       `    val ${name} = TextStyle(` +
         `fontFamily = ${family},` +
