@@ -145,6 +145,13 @@ jobs:
       - uses: swift-actions/setup-swift@v2
         with:
           swift-version: '6.0'
+      # O target do app não compila no Linux (AVFoundation/Network), mas o
+      # manifesto dele é verificável: `swift package describe` resolve o
+      # grafo de dependências sem compilar. Sem este passo, uma dependência
+      # local quebrada em `ios/Package.swift` só apareceria no build com Mac.
+      - name: Resolver o manifesto do app
+        working-directory: ios
+        run: swift package describe
       - name: Testes do wire
         working-directory: ios/wire-tests
         run: swift test
