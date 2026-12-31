@@ -89,8 +89,8 @@ Micshare/
 ### Root (monorepo)
 ```bash
 npm run typecheck          # Type-check pc
-node scripts/set-version.mjs 0.5.0         # Bump the version in every manifest
-node scripts/set-version.mjs --check 0.5.0 # Verify version consistency
+node scripts/set-version.mjs 0.6.0         # Bump the version in every manifest
+node scripts/set-version.mjs --check 0.6.0 # Verify version consistency
 ```
 
 ### PC Server UI (Tauri - pc)
@@ -156,7 +156,7 @@ cd mobile
 - `MicDevices` lists input devices (`getDevices(GET_DEVICES_INPUTS)`) and applies `record.setPreferredDevice`
 - `TestTone` plays the 1 kHz beep used by the acoustic measurement (`scripts/onset-diff.py`)
 
-## Current Status (v0.5.0)
+## Current Status (v0.6.0)
 
 - **Phase 0 (Foundation)**: ✅ Complete — docs, architecture, protocol, kanban board
 - **Phase 1 (PoC Audio)**: ✅ GO — automated integration test passes (500 frames, 5% drop, 44 fps avg, 4.6% loss, 0 crashes)

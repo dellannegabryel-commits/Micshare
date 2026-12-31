@@ -26,15 +26,15 @@ Baixe os artefatos em [github.com/dellannegabryel-commits/Micshare/releases](htt
 | `Micshare-<versão>_x64-setup.exe` | Windows (NSIS) |
 | `Micshare-<versão>_x64.msi` | Windows (MSI) |
 
-O CI (`.github/workflows/release.yml`) compila APK, MSI e NSIS a cada tag `v*.*.*` e anexa os três artefatos na release. A versão atual é `0.5.0`; a última release publicada está em [releases/latest](https://github.com/dellannegabryel-commits/Micshare/releases/latest).
+O CI (`.github/workflows/release.yml`) compila APK, MSI e NSIS a cada tag `v*.*.*` e anexa os três artefatos na release. A versão atual é `0.6.0`; a última release publicada está em [releases/latest](https://github.com/dellannegabryel-commits/Micshare/releases/latest).
 
 ### Publicar uma release
 
 1. Sincronize a versão em todos os manifests (uma fonte de verdade):
 
    ```bash
-   node scripts/set-version.mjs 0.5.0
-   node scripts/set-version.mjs --check 0.5.0   # só verifica
+   node scripts/set-version.mjs 0.6.0
+   node scripts/set-version.mjs --check 0.6.0   # só verifica
    ```
 
    O script atualiza `Cargo.toml` (somente a seção `[package]`), `Cargo.lock`,
@@ -44,8 +44,8 @@ O CI (`.github/workflows/release.yml`) compila APK, MSI e NSIS a cada tag `v*.*.
 2. Faça o merge para a `main` e crie a tag:
 
    ```bash
-   git tag -a v0.5.0 -m "Micshare v0.5.0"
-   git push origin main v0.5.0
+   git tag -a v0.6.0 -m "Micshare v0.6.0"
+   git push origin main v0.6.0
    ```
 
    O CI só publica se a release da tag **ainda não existir** — se já existir,
@@ -212,7 +212,7 @@ Micshare/
 
 Fases 0–5 do roadmap concluídas: PoC de áudio, descoberta zero-config, controles, integração com cabo virtual e app nativo do PC. O painel de controle do PC está funcional — mute/volume aplicados no pipeline de áudio, `isDefault` real, discovery plugado na UI, logs e reconexões reais, e **hot-swap do dispositivo de saída** com rollback transacional (trocar o cabo sem derrubar a saída ativa).
 
-A v0.5.0 fecha a **Fase 6 — Voice Quality**: AEC/NS via `android.media.audiofx` na fonte `MIC`, seletor de microfone, leitura de `AudioRecord` sem zero-fill (carry entre leituras), `capture_ts` monotônico, PLC limitado com fade no PC, mute/volume do celular valendo de verdade (ganho remoto no ingest) e latência de rede instrumentada por software. O CI roda Rust, Node e Android em push e pull_request; a release sai de uma tag `v*.*.*` na `main`.
+A v0.5.0 fecha a **Fase 6 — Voice Quality**: AEC/NS via `android.media.audiofx` na fonte `MIC`, seletor de microfone, leitura de `AudioRecord` sem zero-fill (carry entre leituras), `capture_ts` monotônico, PLC limitado com fade no PC, mute/volume do celular valendo de verdade (ganho remoto no ingest) e latência de rede instrumentada por software. O CI roda Rust, Node, Android, iOS (testes do contrato do wire) e uma varredura de segredos (gitleaks, sobre todo o histórico) em push e pull_request; a release sai de uma tag `v*.*.*` na `main`.
 
 Em aberto: a medição acústica (Método A) — o bipe de teste e o `scripts/onset-diff.py` estão prontos, mas a execução ainda é manual e exige hardware.
 
