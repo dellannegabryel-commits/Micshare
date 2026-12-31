@@ -92,3 +92,46 @@ export interface StatusEvent {
   running: boolean;
   error: CommandError | null;
 }
+
+/** Nível do áudio que entra no PC (dBFS), publicado a 25 Hz. */
+export interface LevelSnapshot {
+  /** Pico instantâneo (dBFS, piso em -60). */
+  peakDbfs: number;
+  /** RMS da janela (dBFS, piso em -60). */
+  rmsDbfs: number;
+  /** Pico retido — peak hold (dBFS, piso em -60). */
+  holdDbfs: number;
+  /** `true` quando algum frame tocou 0 dBFS. */
+  clipped: boolean;
+}
+
+/** Identidade do host na LAN — o topo do console mostra isso. */
+export interface HostInfo {
+  /** Nome anunciado no beacon (hostname do PC). */
+  name: string;
+  /** IP IPv4 do host na LAN (`null` se só houver loopback). */
+  ip: string | null;
+  discoveryPort: number;
+  audioPort: number;
+  controlPort: number;
+}
+
+/** Sessão de controle ativa (um celular conectado). */
+export interface SessionInfo {
+  id: string;
+  /** IP do celular. */
+  ip: string;
+  /** Codec negociado na sessão. */
+  codec: string;
+  /** Instante da conexão (serializado pelo `SystemTime` do Rust). */
+  connectedAt: { secs_since_epoch: number; nanos_since_epoch: number };
+}
+
+/** Resultado do autoteste do caminho interno do PC. */
+export interface LoopbackReport {
+  ok: boolean;
+  expectedDbfs: number;
+  measuredDbfs: number;
+  toleranceDb: number;
+  detail: string;
+}

@@ -7,40 +7,40 @@ export default {
   theme: {
     extend: {
       colors: {
-        // Micshare brand colors (can be customized)
-        primary: {
-          50: '#f0f9ff',
-          100: '#e0f2fe',
-          200: '#bae6fd',
-          300: '#7dd3fc',
-          400: '#38bdf8',
-          500: '#0ea5e9',
-          600: '#0284c7',
-          700: '#0369a1',
-          800: '#075985',
-          900: '#0c4a6e',
-        },
-        surface: {
-          50: '#fafafa',
-          100: '#f5f5f5',
-          200: '#e5e5e5',
-          300: '#d4d4d4',
-          400: '#a3a3a3',
-          500: '#737373',
-          600: '#525252',
-          700: '#404040',
-          800: '#262626',
-          900: '#171717',
+        // Cores vindas do design system (packages/tokens/dist/tokens.css).
+        // A fonte é `packages/tokens/tokens.json` — não edite aqui.
+        ms: {
+          bg: 'var(--ms-bg)',
+          deep: 'var(--ms-bg-deep)',
+          surface: 'var(--ms-surface)',
+          raised: 'var(--ms-surface-raised)',
+          sunken: 'var(--ms-surface-sunken)',
+          line: 'var(--ms-border)',
+          'line-strong': 'var(--ms-border-strong)',
+          text: 'var(--ms-text)',
+          dim: 'var(--ms-text-dim)',
+          faint: 'var(--ms-text-faint)',
+          copper: 'var(--ms-copper)',
+          'copper-ink': 'var(--ms-copper-ink)',
+          sage: 'var(--ms-sage)',
+          'sage-ink': 'var(--ms-sage-ink)',
+          alert: 'var(--ms-red)',
+          'alert-ink': 'var(--ms-red-ink)',
+          scrim: 'var(--ms-scrim)',
         },
       },
       fontFamily: {
-        sans: ['Inter', 'system-ui', 'sans-serif'],
+        sans: ['var(--ms-font-sans)'],
+        mono: ['var(--ms-font-mono)'],
       },
       borderRadius: {
-        'squircle': '1.75rem', // 28px
-        'hero': '3.5rem', // 56px
-        'glass': '1.5rem', // 24px
-        'pill': '9999px',
+        hair: '3px',
+        control: '6px',
+        panel: '10px',
+        sheet: '14px',
+      },
+      transitionTimingFunction: {
+        studio: 'cubic-bezier(0.2, 0, 0, 1)',
       },
     },
   },

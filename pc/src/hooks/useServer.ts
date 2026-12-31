@@ -10,6 +10,10 @@ import {
   DiscoveryStatus,
   CommandError,
   StatusEvent,
+  LevelSnapshot,
+  HostInfo,
+  SessionInfo,
+  LoopbackReport,
 } from '../types';
 
 const EMPTY_STATS: ServerStats = {
@@ -43,6 +47,14 @@ const EMPTY_STATS: ServerStats = {
   codecConfigured: 'pcm16',
   codecReason: '',
   codecSessions: [],
+};
+
+/** Nível mudo: o piso da escala do medidor (-60 dBFS). */
+const SILENT_LEVEL: LevelSnapshot = {
+  peakDbfs: -60,
+  rmsDbfs: -60,
+  holdDbfs: -60,
+  clipped: false,
 };
 
 const DEFAULT_CONFIG: ServerConfig = {
@@ -98,6 +110,9 @@ export function useServer() {
   const [discovery, setDiscovery] = useState<DiscoveryStatus | null>(null);
   const [running, setRunning] = useState(false);
   const [version, setVersion] = useState('');
+  const [level, setLevel] = useState<LevelSnapshot>(SILENT_LEVEL);
+  const [host, setHost] = useState<HostInfo | null>(null);
+  const [sessions, setSessions] = useState<SessionInfo[]>([]);
 
   const addLog = useCallback((level: LogEntry['level'], message: string) => {
     setLogs(prev => [...prev.slice(-999), {
@@ -146,6 +161,14 @@ export function useServer() {
         console.error('Failed to load discovery:', e);
       }
 
+      // Identidade do host na LAN (topo do console).
+      try {
+        const info = await invoke<HostInfo>('get_host_info');
+        setHost(info);
+      } catch (e) {
+        console.error('Failed to load host info:', e);
+      }
+
       // Versão real do binário (vem do tauri.conf.json no build).
       try {
         setVersion(await getVersion());
@@ -158,7 +181,7 @@ export function useServer() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Escuta os eventos de status e stats emitidos pelo backend.
+  // Escuta os eventos de status, stats e medidor emitidos pelo backend.
   useEffect(() => {
     const unlisteners: UnlistenFn[] = [];
 
@@ -172,6 +195,20 @@ export function useServer() {
       unlisteners.push(
         await listen<ServerStats>('server-stats', (event) => {
           setStats(event.payload);
+        })
+      );
+      // O medidor chega a 25 Hz: o console desenha a agulha sem interpolar.
+      unlisteners.push(
+        await listen<LevelSnapshot>('meter-level', (event) => {
+          setLevel(event.payload);
+        })
+      );
+      // "Parar servidor" na bandeja do sistema.
+      unlisteners.push(
+        await listen('tray-stop-server', () => {
+          invoke('stop_server').catch((e) => {
+            console.error('Failed to stop server from tray:', e);
+          });
         })
       );
     };
@@ -209,6 +246,12 @@ export function useServer() {
       } catch (e) {
         console.error('Failed to fetch discovery:', e);
       }
+      try {
+        const list = await invoke<SessionInfo[]>('get_sessions');
+        setSessions(list);
+      } catch (e) {
+        console.error('Failed to fetch sessions:', e);
+      }
     }, 2000);
     return () => clearInterval(interval);
   }, [running]);
@@ -244,6 +287,8 @@ export function useServer() {
       setRunning(false);
       setStats(EMPTY_STATS);
       setDiscovery(null);
+      setSessions([]);
+      setLevel(SILENT_LEVEL);
       addLog('info', 'Servidor parado.');
     } catch (e) {
       const err = toCommandError(e, 'Falha ao parar o servidor');
@@ -392,6 +437,41 @@ export function useServer() {
     }
   }, []);
 
+  /**
+   * Expulsa a sessão de um celular. O IP fica barrado até o PC reiniciar —
+   * reconectar não desfaz a expulsão.
+   */
+  const kickSession = useCallback(async (ip: string) => {
+    try {
+      const kicked = await invoke<boolean>('kick_session', { ip });
+      setSessions(prev => prev.filter(s => s.ip !== ip));
+      addLog('info', kicked ? `Sessão ${ip} expulsa.` : `Nenhuma sessão para ${ip}.`);
+      return kicked;
+    } catch (e) {
+      const err = toCommandError(e, 'Falha ao expulsar a sessão');
+      setError(err);
+      addLog('error', `[${err.code}] ${err.message}`);
+      throw e;
+    }
+  }, [addLog]);
+
+  /** Autoteste do caminho interno do PC (header → PCM → ganho → medidor). */
+  const runLoopbackTest = useCallback(async (): Promise<LoopbackReport | null> => {
+    try {
+      const report = await invoke<LoopbackReport>('run_loopback_test');
+      addLog(report.ok ? 'info' : 'error',
+        report.ok
+          ? `Loopback OK (${report.measuredDbfs.toFixed(1)} dBFS).`
+          : `Loopback falhou: ${report.detail}`);
+      return report;
+    } catch (e) {
+      const err = toCommandError(e, 'Falha no teste de loopback');
+      setError(err);
+      addLog('error', `[${err.code}] ${err.message}`);
+      return null;
+    }
+  }, [addLog]);
+
   return {
     config,
     stats,
@@ -402,6 +482,9 @@ export function useServer() {
     discovery,
     running,
     version,
+    level,
+    host,
+    sessions,
     startServer,
     stopServer,
     updateConfig,
@@ -417,6 +500,8 @@ export function useServer() {
     setVolume,
     setActiveSink,
     setCodec,
+    kickSession,
+    runLoopbackTest,
     clearLogs,
   };
 }

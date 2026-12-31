@@ -1,4 +1,5 @@
-import { AudioWaveform, ShieldCheck, TriangleAlert } from 'lucide-react';
+import { useState } from 'react';
+import { AudioWaveform, ChevronDown, ChevronRight } from 'lucide-react';
 
 interface CodecSelectorProps {
   /** Codecs comprovados pelo backend. O que não está aqui não é opção. */
@@ -13,76 +14,73 @@ interface CodecSelectorProps {
 
 const ROTULOS: Record<string, string> = {
   pcm16: 'PCM s16le — 768 kbit/s, zero CPU',
-  opus: 'Opus 24 kbit/s — 10 ms, VoIP',
+  opus: 'Opus — 24 kbit/s, 10 ms, VoIP',
 };
 
 /**
- * Seletor de codec do servidor.
+ * Codec em uma linha só.
  *
- * Lista apenas os codecs que o backend provou neste binário (`codecAllowed`,
- * vindo do autoteste do libopus na subida do servidor). Um codec sem prova não
- * aparece como opção desabilitada: ele não existe na UI, porque oferecer o que
- * não decodifica é exatamente o silêncio que a negociação removesse na v0.5.
+ * Lista apenas o que o backend provou neste binário (`codecAllowed`, vindo do
+ * autoteste do libopus na subida). Codec sem prova não aparece nem como
+ * opção desabilitada: oferecer o que não decodifica é exatamente o silêncio
+ * que a negociação removeu na v0.5.
  */
-export function CodecSelector({
-  allowed,
-  configured,
-  reason,
-  sessions,
-  onChange,
-}: CodecSelectorProps) {
+export function CodecSelector({ allowed, configured, reason, sessions, onChange }: CodecSelectorProps) {
+  const [open, setOpen] = useState(false);
   const opusProvado = allowed.includes('opus');
   const rotulo = (codec: string) => ROTULOS[codec] ?? codec;
 
   return (
-    <div className="glass-panel p-6">
-      <div className="flex items-center gap-2 mb-4">
-        <AudioWaveform className="w-5 h-5 text-neutral-600 dark:text-neutral-400" />
-        <h2 className="text-lg font-semibold text-neutral-900 dark:text-neutral-50">Codec</h2>
-      </div>
-
-      <select
-        value={configured}
-        onChange={(e) => onChange(e.target.value)}
-        className="input-select"
+    <section className="ms-panel p-4">
+      <button
+        type="button"
+        className="flex w-full items-center gap-2 text-left"
+        onClick={() => setOpen((v) => !v)}
+        aria-expanded={open}
       >
-        {allowed.map((codec) => (
-          <option key={codec} value={codec}>
-            {rotulo(codec)}
-          </option>
-        ))}
-      </select>
-
-      <div
-        className={`mt-3 p-3 rounded-xl text-xs flex items-start gap-2 ${
-          opusProvado
-            ? 'bg-green-50 dark:bg-green-900/20 text-green-800 dark:text-green-200'
-            : 'bg-yellow-50 dark:bg-yellow-900/20 text-yellow-800 dark:text-yellow-200'
-        }`}
-      >
-        {opusProvado ? (
-          <ShieldCheck className="w-4 h-4 mt-0.5 flex-shrink-0" />
+        {open ? (
+          <ChevronDown className="h-3.5 w-3.5 text-ms-faint" />
         ) : (
-          <TriangleAlert className="w-4 h-4 mt-0.5 flex-shrink-0" />
+          <ChevronRight className="h-3.5 w-3.5 text-ms-faint" />
         )}
-        <div className="min-w-0">
-          <p className="font-medium">
-            {opusProvado
-              ? 'Opus disponível — o celular ainda precisa comprovar o codec ao conectar.'
-              : 'Opus indisponível neste PC — só PCM é oferecido aos celulares.'}
-          </p>
-          <p className="mt-0.5 font-mono text-[10px] break-all opacity-80">
+        <AudioWaveform className="h-3.5 w-3.5 text-ms-faint" />
+        <span className="ms-label">Codec</span>
+        <span className="ms-data text-[12px] text-ms-text">{configured}</span>
+        <span
+          className="ms-label ml-auto"
+          style={{ color: opusProvado ? 'var(--ms-sage)' : 'var(--ms-copper)' }}
+        >
+          {opusProvado ? 'Opus comprovado' : 'Só PCM'}
+        </span>
+      </button>
+
+      {open && (
+        <div className="mt-3 flex flex-col gap-2">
+          <select
+            className="ms-control w-full"
+            value={configured}
+            onChange={(e) => onChange(e.target.value)}
+            aria-label="Codec permitido"
+          >
+            {allowed.map((codec) => (
+              <option key={codec} value={codec}>
+                {rotulo(codec)}
+              </option>
+            ))}
+          </select>
+
+          <p className="ms-data text-[10px] leading-relaxed text-ms-faint">
             {reason || 'autoteste pendente'}
           </p>
-        </div>
-      </div>
 
-      {sessions.length > 0 && (
-        <p className="mt-3 text-xs text-neutral-500 dark:text-neutral-400">
-          Em vigor nas sessões:{' '}
-          <span className="font-mono">{Array.from(new Set(sessions)).join(', ')}</span>
-        </p>
+          {sessions.length > 0 && (
+            <p className="ms-data text-[10px] text-ms-faint">
+              Em vigor nas sessões:{' '}
+              <span className="text-ms-dim">{Array.from(new Set(sessions)).join(', ')}</span>
+            </p>
+          )}
+        </div>
       )}
-    </div>
+    </section>
   );
 }

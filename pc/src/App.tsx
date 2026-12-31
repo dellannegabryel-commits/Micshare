@@ -1,13 +1,24 @@
-import { ServerStatus } from './components/ServerStatus';
-import { DeviceSelector } from './components/DeviceSelector';
-import { CodecSelector } from './components/CodecSelector';
-import { ControlsPanel } from './components/ControlsPanel';
-import { StatsPanel } from './components/StatsPanel';
-import { LogConsole } from './components/LogConsole';
-import { useServer } from './hooks/useServer';
-import type { ServerConfig } from './types';
-import { Mic, Settings, XCircle } from 'lucide-react';
+import { useState } from 'react';
+import { XCircle } from 'lucide-react';
 
+import { TopBar } from './components/TopBar';
+import { HeroMeter } from './components/HeroMeter';
+import { TelemetryStrip } from './components/TelemetryStrip';
+import { DeviceRail } from './components/DeviceRail';
+import { DiagnosticsPanel } from './components/DiagnosticsPanel';
+import { LoopbackTest } from './components/LoopbackTest';
+import { LogConsole } from './components/LogConsole';
+import { MiniStrip } from './components/MiniStrip';
+import { CodecSelector } from './components/CodecSelector';
+import { useServer } from './hooks/useServer';
+
+/**
+ * Console de Mesa — a janela do PC.
+ *
+ * Duas colunas: 70% para o sinal (medidor + telemetria), 30% para o
+ * entorno (dispositivos, loopback, diagnóstico). O mini-strip é a mesma
+ * informação numa faixa só, para o console ficar no canto da tela.
+ */
 function App() {
   const {
     config,
@@ -19,133 +30,154 @@ function App() {
     discovery,
     running,
     version,
+    level,
+    host,
+    sessions,
     startServer,
     stopServer,
     updateConfig,
     installVBCable,
-    openLogFolder,
     refreshDevices,
     setMute,
     setVolume,
     setActiveSink,
     setCodec,
+    kickSession,
+    runLoopbackTest,
     clearLogs,
   } = useServer();
 
+  const [mini, setMini] = useState(false);
+
+  if (mini) {
+    return (
+      <div className="h-screen bg-ms-bg">
+        <MiniStrip
+          level={level}
+          muted={stats.muted}
+          running={running}
+          sessions={sessions.length}
+          hostLabel={host?.ip ?? host?.name ?? '—'}
+          onToggleMute={() => setMute(!stats.muted)}
+          onExpand={() => setMini(false)}
+        />
+      </div>
+    );
+  }
+
   return (
-    <div className="min-h-screen bg-neutral-50 dark:bg-neutral-900 flex flex-col">
-      {/* Header */}
-      <header className="px-6 py-4 border-b border-neutral-200/50 dark:border-neutral-700/50 backdrop-blur-lg bg-white/80 dark:bg-neutral-900/80 sticky top-0 z-10">
-        <div className="max-w-md mx-auto flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-sky-500 flex items-center justify-center">
-              <Mic className="w-6 h-6 text-white" />
-            </div>
-            <div>
-              <h1 className="text-xl font-bold text-neutral-900 dark:text-neutral-50">Micshare</h1>
-              <p className="text-xs text-neutral-500 dark:text-neutral-400">PC Microphone Server</p>
-            </div>
-          </div>
-          <div className="flex items-center gap-2">
-            <button
-              onClick={openLogFolder}
-              className="p-2 rounded-lg hover:bg-neutral-100 dark:hover:bg-neutral-800 transition-colors"
-              title="Open logs folder"
-            >
-              <Settings className="w-5 h-5 text-neutral-600 dark:text-neutral-400" />
-            </button>
-          </div>
-        </div>
-      </header>
+    <div className="flex h-screen flex-col bg-ms-bg">
+      <TopBar
+        host={host}
+        devices={devices}
+        activeDevice={stats.deviceName}
+        running={running}
+        loading={loading}
+        discovery={discovery}
+        mini={mini}
+        onToggleMini={() => setMini(true)}
+        onStart={() => {
+          startServer().catch(() => {
+            // Erro já registrado em `error`/logs pelo hook.
+          });
+        }}
+        onStop={() => {
+          stopServer().catch(() => {
+            // Erro já registrado em `error`/logs pelo hook.
+          });
+        }}
+        onSelectDevice={(name) => {
+          updateConfig({ deviceSubstring: name || null });
+          // Hot-swap: troca o stream ativo sem reiniciar o servidor.
+          setActiveSink(name || null).catch(() => {
+            // Erro já registrado em `error`/logs pelo hook.
+          });
+        }}
+        onRefreshDevices={refreshDevices}
+        onInstallVBCable={() => {
+          installVBCable(true).catch(() => {
+            // Erro já registrado em `error`/logs pelo hook.
+          });
+        }}
+      />
 
-      {/* Main Content */}
-      <main className="flex-1 overflow-y-auto p-4 md:p-6">
-        <div className="max-w-md mx-auto space-y-4">
-
-          {/* Structured error banner */}
+      <div className="grid min-h-0 flex-1 grid-cols-[70fr_30fr]">
+        {/* Coluna do sinal */}
+        <main className="ms-scroll flex min-h-0 flex-col gap-3 overflow-y-auto p-4">
           {error && (
-            <div className="glass-panel p-4 flex items-start gap-3 border-red-200/50 dark:border-red-700/50 bg-red-50/50 dark:bg-red-900/20">
-              <XCircle className="w-5 h-5 text-red-600 dark:text-red-400 mt-0.5 flex-shrink-0" />
-              <div className="flex-1 min-w-0">
-                <p className="text-sm font-medium text-red-800 dark:text-red-200">
-                  Erro ao iniciar o servidor
-                  <span className="ml-2 font-mono text-xs px-1.5 py-0.5 rounded bg-red-100 dark:bg-red-900/40 text-red-700 dark:text-red-300">
+            <div
+              className="flex items-start gap-3 rounded-panel border px-4 py-3"
+              style={{ borderColor: 'var(--ms-red)', background: 'var(--ms-red-ink)' }}
+              role="alert"
+            >
+              <XCircle className="mt-0.5 h-4 w-4 shrink-0" style={{ color: 'var(--ms-red)' }} />
+              <div className="min-w-0 flex-1">
+                <p className="text-[12px] font-medium" style={{ color: 'var(--ms-red)' }}>
+                  Falha no servidor
+                  <span className="ms-data ml-2 rounded-hair bg-ms-sunken px-1.5 py-0.5 text-[10px]">
                     {error.code}
                   </span>
                 </p>
-                <p className="text-xs text-red-700 dark:text-red-300 mt-1 break-words">
-                  {error.message}
-                </p>
+                <p className="mt-1 break-words text-[11px] text-ms-dim">{error.message}</p>
               </div>
             </div>
           )}
 
-          {/* Server Status Card */}
-          <ServerStatus
-            running={running}
-            sessions={stats.sessions}
-            deviceName={stats.deviceName}
-            onStart={startServer}
-            onStop={stopServer}
-            loading={loading}
-            discovery={discovery}
-          />
+          <HeroMeter level={level} running={running} muted={stats.muted} />
 
-          {/* Device Selector */}
-          <DeviceSelector
-            devices={devices}
-            selectedDevice={config.deviceSubstring}
-            activeDevice={stats.deviceName}
-            onChange={(name) => {
-              updateConfig({ deviceSubstring: name || null });
-              // Hot-swap: troca o stream ativo sem reiniciar o servidor.
-              setActiveSink(name || null).catch(() => {
-                // Erro já registrado em `error`/logs pelo hook.
-              });
-            }}
-            onRefresh={refreshDevices}
-            onInstallVBCable={(direct) => { installVBCable(direct).catch(() => {}); }}
-            installing={loading}
-          />
+          <TelemetryStrip stats={stats} running={running} />
 
-          {/* Codec — só lista o que o autoteste do PC comprovou */}
           <CodecSelector
             allowed={stats.codecAllowed}
-            configured={config.codec}
+            configured={stats.codecConfigured}
             reason={stats.codecReason}
             sessions={stats.codecSessions}
             onChange={(codec) => {
-              updateConfig({ codec: codec as ServerConfig['codec'] });
               setCodec(codec).catch(() => {
                 // Erro já registrado em `error`/logs pelo hook.
               });
             }}
           />
 
-          {/* Controls Panel */}
-          <ControlsPanel
-            muted={stats.muted}
-            volume={stats.volume / 1000}
-            onMuteChange={setMute}
-            onVolumeChange={(v) => setVolume(Math.round(v * 1000))}
-          />
-
-          {/* Stats Panel */}
-          <StatsPanel stats={stats} />
-
-          {/* Log Console */}
           <LogConsole logs={logs} onClear={clearLogs} />
 
-        </div>
-      </main>
+          <footer className="mt-auto flex items-center justify-between pt-2 text-[10px] text-ms-faint">
+            <span className="ms-data">Micshare v{version || '—'}</span>
+            <span className="ms-data">
+              áudio {config.audioPort} · controle {config.ctrlPort} · descoberta 41234
+            </span>
+          </footer>
+        </main>
 
-      {/* Footer */}
-      <footer className="px-6 py-4 border-t border-neutral-200/50 dark:border-neutral-700/50 bg-white/50 dark:bg-neutral-900/50">
-        <div className="max-w-md mx-auto flex items-center justify-between text-xs text-neutral-500 dark:text-neutral-400">
-          <span>Micshare {version ? `v${version}` : ''}</span>
-          <span>Latência alvo: {"<"} 150ms</span>
-        </div>
-      </footer>
+        {/* Coluna do entorno */}
+        <aside className="ms-scroll flex min-h-0 flex-col gap-3 overflow-y-auto border-l border-ms-line bg-ms-sunken p-4">
+          <DeviceRail
+            sessions={sessions}
+            muted={stats.muted}
+            volume={stats.volume}
+            running={running}
+            onMute={setMute}
+            onVolume={setVolume}
+            onKick={(ip) => {
+              kickSession(ip).catch(() => {
+                // Erro já registrado em `error`/logs pelo hook.
+              });
+            }}
+          />
+
+          <LoopbackTest onRun={runLoopbackTest} />
+
+          <DiagnosticsPanel
+            version={version}
+            running={running}
+            host={host}
+            stats={stats}
+            level={level}
+            sessions={sessions}
+            devices={devices}
+          />
+        </aside>
+      </div>
     </div>
   );
 }

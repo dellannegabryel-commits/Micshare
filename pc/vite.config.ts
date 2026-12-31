@@ -16,5 +16,10 @@ export default defineConfig({
   server: {
     port: 1420,
     strictPort: true,
+    fs: {
+      // O CSS do design system vive em `packages/tokens/dist` — fora da raiz
+      // do app. O build resolve; o dev server precisa da permissão.
+      allow: ['..'],
+    },
   },
 });
