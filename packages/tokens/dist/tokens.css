@@ -1,0 +1,62 @@
+/*
+ * Micshare — variáveis do design system.
+ * GERADO POR packages/tokens/build-tokens.mjs — NÃO EDITE À MÃO.
+ * Fonte: packages/tokens/tokens.json (tokens.json).
+ * Regere com: node packages/tokens/build-tokens.mjs
+ */
+:root {
+  --ms-bg: #0E100F;
+  --ms-bg-deep: #08090A;
+  --ms-surface: #161918;
+  --ms-surface-raised: #1E2220;
+  --ms-surface-sunken: #0B0D0C;
+  --ms-border: rgba(235, 232, 224, 0.09);
+  --ms-border-strong: rgba(235, 232, 224, 0.16);
+  --ms-text: #EBE8E0;
+  --ms-text-dim: #9A968C;
+  --ms-text-faint: #6A665E;
+  --ms-copper: #E07A38;
+  --ms-copper-ink: rgba(224, 122, 56, 0.14);
+  --ms-sage: #6FA385;
+  --ms-sage-ink: rgba(111, 163, 133, 0.14);
+  --ms-red: #C94A38;
+  --ms-red-ink: rgba(201, 74, 56, 0.14);
+  --ms-scrim: rgba(6, 7, 7, 0.72);
+  --ms-space-1: 4px;
+  --ms-space-2: 8px;
+  --ms-space-3: 12px;
+  --ms-space-4: 16px;
+  --ms-space-5: 20px;
+  --ms-space-6: 24px;
+  --ms-space-8: 32px;
+  --ms-space-10: 40px;
+  --ms-radius-xs: 3px;
+  --ms-radius-sm: 6px;
+  --ms-radius-md: 10px;
+  --ms-radius-lg: 14px;
+  --ms-radius-pill: 999px;
+  --ms-font-sans: "Space Grotesk", "Inter", system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --ms-font-mono: "IBM Plex Mono", ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;
+  --ms-size-micro: 10px;
+  --ms-size-label: 11px;
+  --ms-size-small: 12px;
+  --ms-size-body: 13px;
+  --ms-size-title: 15px;
+  --ms-size-display: 20px;
+  --ms-size-hero: 28px;
+  --ms-weight-regular: 400;
+  --ms-weight-medium: 500;
+  --ms-weight-semibold: 600;
+  --ms-tracking-label: 0.08em;
+  --ms-tracking-wide: 0.04em;
+  --ms-motion-fast: 120ms;
+  --ms-motion-base: 200ms;
+  --ms-motion-ease: cubic-bezier(0.2, 0, 0, 1);
+}
+
+/* Números que precisam alinhamento vertical: ms, jitter, sequência, portas. */
+.ms-data {
+  font-family: var(--ms-font-mono);
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1, "zero" 1;
+}

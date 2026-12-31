@@ -5,6 +5,10 @@ node_modules/
 
 # Build outputs
 dist/
+# ...exceto o CSS gerado do design system: ele é importado pelo PC e pela
+# página de GitHub Pages em tempo de build (e não pode depender do Node).
+!packages/tokens/dist/
+!packages/tokens/dist/**
 build/
 *.apk
 *.aab
