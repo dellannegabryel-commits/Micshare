@@ -64,11 +64,11 @@ object MsMeter {
 object MsType {
     val sans = FontFamily.Default
     val mono = FontFamily.Monospace
-    val micro = TextStyle(fontFamily = sans,fontSize = 11.sp,fontWeight = FontWeight.regular,letterSpacing = 0.08.em)
-    val label = TextStyle(fontFamily = sans,fontSize = 11.sp,fontWeight = FontWeight.medium,letterSpacing = 0.08.em)
-    val small = TextStyle(fontFamily = mono,fontSize = 12.sp,fontWeight = FontWeight.regular,letterSpacing = 0.04.em)
-    val body = TextStyle(fontFamily = sans,fontSize = 13.sp,fontWeight = FontWeight.regular,letterSpacing = 0.00.em)
-    val title = TextStyle(fontFamily = sans,fontSize = 15.sp,fontWeight = FontWeight.semibold,letterSpacing = 0.00.em)
-    val display = TextStyle(fontFamily = sans,fontSize = 20.sp,fontWeight = FontWeight.semibold,letterSpacing = -0.01.em)
-    val hero = TextStyle(fontFamily = sans,fontSize = 28.sp,fontWeight = FontWeight.semibold,letterSpacing = -0.02.em)
+    val micro = TextStyle(fontFamily = sans,fontSize = 11.sp,fontWeight = FontWeight.Regular,letterSpacing = 0.08.sp)
+    val label = TextStyle(fontFamily = sans,fontSize = 11.sp,fontWeight = FontWeight.Medium,letterSpacing = 0.08.sp)
+    val small = TextStyle(fontFamily = mono,fontSize = 12.sp,fontWeight = FontWeight.Regular,letterSpacing = 0.04.sp)
+    val body = TextStyle(fontFamily = sans,fontSize = 13.sp,fontWeight = FontWeight.Regular,letterSpacing = 0.00.sp)
+    val title = TextStyle(fontFamily = sans,fontSize = 15.sp,fontWeight = FontWeight.Semibold,letterSpacing = 0.00.sp)
+    val display = TextStyle(fontFamily = sans,fontSize = 20.sp,fontWeight = FontWeight.Semibold,letterSpacing = -0.01.sp)
+    val hero = TextStyle(fontFamily = sans,fontSize = 28.sp,fontWeight = FontWeight.Semibold,letterSpacing = -0.02.sp)
 }

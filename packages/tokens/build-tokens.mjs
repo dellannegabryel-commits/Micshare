@@ -190,12 +190,13 @@ function buildKotlin() {
   ];
   for (const [name, size, weight, tracking] of styles) {
     const family = name === 'small' ? 'mono' : 'sans';
+    const weightName = weight.charAt(0).toUpperCase() + weight.slice(1);
     lines.push(
       `    val ${name} = TextStyle(` +
         `fontFamily = ${family},` +
         `fontSize = ${t.size[size]}.sp,` +
-        `fontWeight = FontWeight.${weight},` +
-        `letterSpacing = ${parseFloat(tracking).toFixed(2)}.em` +
+        `fontWeight = FontWeight.${weightName},` +
+        `letterSpacing = ${parseFloat(tracking).toFixed(2)}.sp` +
         `)`,
     );
   }
