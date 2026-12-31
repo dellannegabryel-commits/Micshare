@@ -1,0 +1,40 @@
+# Atualizações automáticas de dependência.
+#
+# O Micshare tem quatro ecossistemas com manifestos versionados:
+#   npm     -> package-lock.json (raiz, com o workspace "pc")
+#   cargo   -> pc/src-tauri/Cargo.lock
+#   gradle  -> mobile/ (settings.gradle.kts + build.gradle.kts)
+#   actions -> .github/workflows/*.yml
+#
+# O grupo "actions" é o mais importante: as actions do GitHub depreciam
+# runtimes com frequência (o Node 20 foi descontinuado nos runners), e quem
+# percebe primeiro é o aviso no log do CI.
+version: 2
+updates:
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    commit-message:
+      prefix: "chore(deps)"
+
+  - package-ecosystem: "npm"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    commit-message:
+      prefix: "chore(deps)"
+
+  - package-ecosystem: "cargo"
+    directory: "/pc/src-tauri"
+    schedule:
+      interval: "weekly"
+    commit-message:
+      prefix: "chore(deps)"
+
+  - package-ecosystem: "gradle"
+    directory: "/mobile"
+    schedule:
+      interval: "weekly"
+    commit-message:
+      prefix: "chore(deps)"
