@@ -22,20 +22,43 @@ jobs:
     name: Segredos (gitleaks)
     # Varre o historico INTEIRO a cada push/PR: um segredo vazado num
     # commit antigo continua valendo mesmo depois de deletado do working
-    # tree. `fetch-depth: 0` e obrigatorio -- sem ele o gitleaks so ve o
-    # commit mais recente.
+    # tree.
+    #
+    # Nao usamos `gitleaks/gitleaks-action`: ele so varre o DIFF do evento
+    # (`--log-opts=--no-merges --first-parent base^..head`, em src/gitleaks.js).
+    # Num push normal isso e o ultimo commit -- um segredo vazado ha semanas
+    # passaria batido. Aqui o binario roda direto, com `--log-opts=--all`
+    # (todas as refs, todo o historico).
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
         with:
+          # Sem isto o repositorio vem raso e o `--all` so ve o que veio.
           fetch-depth: 0
-      - uses: gitleaks/gitleaks-action@v3
+      - name: Instalar o gitleaks
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          # Sem comentarios no PR: em PRs de fork o token nao tem permissao
-          # de escrita e o job falharia por causa do comentario, nao do vazamento.
-          GITLEAKS_ENABLE_COMMENTS: 'false'
+          GITLEAKS_VERSION: '8.28.0'
+          GITLEAKS_SHA256: 'a65b5253807a68ac0cafa4414031fd740aeb55f54fb7e55f386acb52e6a840eb'
+        run: |
+          set -euo pipefail
+          curl -sSfL -o gitleaks.tar.gz \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          # O checksum e conferido antes de descompactar: um tarball adulterado
+          # executaria codigo arbitrario no runner.
+          echo "${GITLEAKS_SHA256}  gitleaks.tar.gz" | sha256sum -c -
+          tar -xzf gitleaks.tar.gz gitleaks
+          sudo install -m 0755 gitleaks /usr/local/bin/gitleaks
+          gitleaks version
+      - name: Varredura do historico
+        run: |
+          set -euo pipefail
+          gitleaks detect \
+            --source . \
+            --no-banner \
+            --redact \
+            --log-opts="--all" \
+            --exit-code 1
 
   rust:
     name: Rust (fmt, clippy, test)
