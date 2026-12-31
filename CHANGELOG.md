@@ -1,5 +1,29 @@
 # Release Notes
 
+## [Unreleased]
+
+### Added
+
+- **LICENSE (MIT) na raiz** e `THIRD_PARTY_NOTICES.md` com o aviso BSD-3-Clause do libopus 1.6.1 vendorizado e as licenças das dependências diretas de Rust/npm/Android/iOS. O repositório não tinha licença declarada em nenhum manifesto
+- **`SECURITY.md`**: política de reporte (GitHub Security Advisories), versão suportada e o modelo de ameaça do Micshare — o que o app garante (allowlist de IP, validação estrita do pacote, limite de 1 KB no WebSocket) e o que ele explicitamente não garante (sem criptografia, sem PIN, sem login na UI do PC)
+- **`docs/operacao-segredos.md`**: runbook de rotação e de limpeza de histórico com `git-filter-repo`, com os comandos exatos para os quatro casos (valor literal em todo o histórico, arquivo específico, commit específico, remoção de vendorizado grande)
+- **Job `secrets` no CI**: varredura de segredos com gitleaks sobre o histórico inteiro, a cada push e pull_request
+- **`dependabot.yml`** para os quatro ecossistemas (npm, cargo, gradle, github-actions) e template de pull request
+
+### Changed
+
+- **iOS: o contrato do wire virou um pacote compartilhado** (`ios/MicshareWire/`). Havia duas cópias idênticas do código, mantidas em sincronia por `scripts/check-ios-wire-sync.mjs`; agora o app e os testes consomem o mesmo módulo, e o script saiu. O que o `swift test` verifica no Linux é literalmente o que roda no iPhone
+- **CI**: `ci.yml` passa a usar as mesmas versões das actions que o `release.yml` já usava — todas em Node 24 (`checkout@v7`, `setup-node@v7`, `setup-java@v6`, `cache@v6`, `setup-android@v4`, `gitleaks-action@v3`). A versão anterior rodava em Node 20, que o GitHub já descontinuou nos runners
+- **`.gitattributes`**: `* text=auto eol=lf` em vez de só o `gradlew`. O índice já era 100% LF, mas um checkout no Windows (core.autocrlf) reintroduzia CRLF nos scripts
+- **`docs/`**: nomes em ASCII/kebab-case (`briefing-original.md`) e documentos já concluídos movidos para `docs/archive/` (resultado da sprint 1, plano de correções do painel de controle)
+- **Lockfiles**: `pnpm-lock.yaml` e `pnpm-workspace.yaml` removidos. O npm é o package manager oficial (README, CI, `set-version.mjs`) e os dois lockfiles já divergiam
+
+### Removed
+
+- `scripts/check-ios-wire-sync.mjs` (o step do CI que o chamava também saiu): não há mais duas cópias para comparar
+- Ícones órfãos em `pc/src-tauri/` (`32x32.png`, `128x128.png`, `128x128@2x.png`, `icon.ico`): cópias do scaffold inicial — o `tauri.conf.json` aponta só para `icons/` e o `generate-icons.py` só escreve em `icons/`
+- `ios/ContentView.swift` e `ios/MicshareApp.swift`: scaffold "Hello, world!" do xtool, fora de `Sources/` e portanto nunca compilados
+
 ## [0.6.0]
 
 ### Added
