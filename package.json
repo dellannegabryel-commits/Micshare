@@ -10,7 +10,9 @@
   "scripts": {
     "typecheck": "npm --prefix pc run typecheck",
     "install:pc": "npm --prefix pc install",
-    "dev:pc": "npm --prefix pc run dev"
+    "dev:pc": "npm --prefix pc run dev",
+    "tokens:build": "node packages/tokens/build-tokens.mjs",
+    "tokens:check": "node packages/tokens/build-tokens.mjs --check"
   },
   "devDependencies": {
     "typescript": "^5.6.3"
