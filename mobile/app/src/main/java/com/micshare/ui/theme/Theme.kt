@@ -1,11 +1,14 @@
 package com.micshare.ui.theme
 
 import android.app.Activity
+import android.os.Build
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 
@@ -89,13 +92,35 @@ private val ConsoleTypography = Typography(
  *
  * Tudo sai dos tokens (`MsColor`, `MsType`, `MsSpace`, `MsRadius`); a UI não
  * tem literal de cor.
+ *
+ * @param dynamicColor usa a cor do papel de parede do Android 12+ nos
+ *   componentes do Material. **Os containers ficam neutros de qualquer jeito**:
+ *   medidor, badge e leitura de nível vivem em superfície neutra, porque a cor
+ *   do papel de parede mudaria a leitura do instrumento. Desligado por
+ *   padrão — a identidade do produto é a paleta do estúdio.
  */
 @Composable
 fun MicshareTheme(
     @Suppress("UNUSED_PARAMETER") darkTheme: Boolean = true,
+    dynamicColor: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val view = LocalView.current
+    val context = LocalContext.current
+
+    val colorScheme = if (dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        dynamicDarkColorScheme(context).copy(
+            background = MsColor.bg,
+            surface = MsColor.surface,
+            surfaceContainerLowest = MsColor.surfaceSunken,
+            surfaceContainerLow = MsColor.surface,
+            surfaceContainer = MsColor.surface,
+            surfaceContainerHigh = MsColor.surfaceRaised,
+            surfaceContainerHighest = MsColor.surfaceRaised,
+        )
+    } else {
+        ConsoleColorScheme
+    }
 
     if (!view.isInEditMode) {
         SideEffect {
@@ -108,7 +133,7 @@ fun MicshareTheme(
     }
 
     MaterialTheme(
-        colorScheme = ConsoleColorScheme,
+        colorScheme = colorScheme,
         typography = ConsoleTypography,
         content = content,
     )
