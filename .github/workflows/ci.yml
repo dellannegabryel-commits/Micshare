@@ -18,6 +18,25 @@ env:
   ANDROID_SDK: '35'
 
 jobs:
+  secrets:
+    name: Segredos (gitleaks)
+    # Varre o historico INTEIRO a cada push/PR: um segredo vazado num
+    # commit antigo continua valendo mesmo depois de deletado do working
+    # tree. `fetch-depth: 0` e obrigatorio -- sem ele o gitleaks so ve o
+    # commit mais recente.
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Sem comentarios no PR: em PRs de fork o token nao tem permissao
+          # de escrita e o job falharia por causa do comentario, nao do vazamento.
+          GITLEAKS_ENABLE_COMMENTS: 'false'
+
   rust:
     name: Rust (fmt, clippy, test)
     runs-on: ubuntu-latest
