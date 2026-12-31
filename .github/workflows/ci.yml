@@ -107,7 +107,7 @@ jobs:
         run: cargo test
 
   node:
-    name: Node (typecheck + build)
+    name: Node (typecheck, tokens, checks, build)
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -119,13 +119,22 @@ jobs:
           cache-dependency-path: package-lock.json
       - run: npm ci
       - run: npm run typecheck
-      # O build do frontend E O QUE PEGA QUEBRA DE CSS. O typecheck so ve o
-      # TypeScript: o PR do Tailwind v4 (4.3.5) passou no typecheck e
-      # quebrou o `vite build` -- o plugin PostCSS do v4 virou um pacote
-      # separado (@tailwindcss/postcss) e o `postcss.config.js` deste repo
-      # usa `tailwindcss` direto. Sem este passo, a quebra so apareceria no
-      # release.
+      # O design system é gerado a partir de packages/tokens/tokens.json: se
+      # alguém editar o CSS/Kotlin/Swift gerado na mão, este passo reclama.
+      - run: npm run tokens:check
+      # Check da redaction do relatório de diagnóstico (o relatório vai para
+      # canal público; a redação é a proteção da máquina do usuário).
+      - run: npm --prefix pc run test
+      # O build do frontend é o que pega quebra de CSS. O typecheck só vê o
+      # TypeScript: o PR do Tailwind v4 (4.3.5) passou no typecheck e quebrou
+      # o `vite build` -- o plugin PostCSS do v4 virou um pacote separado
+      # (@tailwindcss/postcss) e o `postcss.config.js` deste repo usa
+      # `tailwindcss` direto. Sem este passo, a quebra só apareceria no release.
       - run: npm --prefix pc run build
+      # A página de GitHub Pages também é TypeScript: typecheck + bundle aqui
+      # para o erro aparecer no PR, e não depois do merge.
+      - run: npm --prefix web ci
+      - run: npm --prefix web run build
 
   android:
     name: Android (unit tests)

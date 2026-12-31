@@ -14,6 +14,7 @@ import androidx.lifecycle.viewModelScope
 import com.micshare.AppContainer
 import com.micshare.MicshareApplication
 import com.micshare.audio.AudioCaptureService
+import com.micshare.audio.AudioLevel
 import com.micshare.audio.AudioSourcePlanner
 import com.micshare.audio.CodecPlanner
 import com.micshare.audio.CodecProof
@@ -52,6 +53,14 @@ enum class Phase {
 
     /** Transmitindo áudio. */
     Streaming,
+
+    /**
+     * O controle WS caiu, mas o áudio UDP pode seguir de pé.
+     *
+     * Estado parcial explícito: o operador precisa saber o que ainda
+     * funciona (o celular ainda envia frames para `:41235`).
+     */
+    ControlLost,
 }
 
 /**
@@ -72,6 +81,9 @@ enum class Phase {
  * @property micDevices microfones disponíveis no aparelho.
  * @property agcEnabled ganho automático ligado.
  * @property error última mensagem de erro.
+ * @property controlUp link de controle (WS `:41236`) vivo: handshake feito e
+ *   sessão aberta. Independe do áudio — os dois links caem separados.
+ * @property rttMs RTT medido pelo `ping` (ms); `null` até o primeiro `pong`.
  */
 data class UiState(
     val servers: List<DiscoveredServer> = emptyList(),
@@ -88,6 +100,10 @@ data class UiState(
     val micDeviceId: Int = MicDevices.NO_DEVICE,
     val micDevices: List<MicDevice> = emptyList(),
     val agcEnabled: Boolean = false,
+    /** Link de controle (WS `:41236`) de pé. */
+    val controlUp: Boolean = false,
+    /** RTT medido pelo `ping` (ms) — `null` enquanto nenhum `pong` chegou. */
+    val rttMs: Double? = null,
     /** Codec escolhido pelo usuário (a preferência; o efetivo está em [codec]). */
     val codecChoice: String = Protocol.CODEC_PCM16,
     /** Resultado do probe de codec neste aparelho/build (o que limita o seletor). */
@@ -111,9 +127,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _state = MutableStateFlow(UiState())
     val state: StateFlow<UiState> = _state.asStateFlow()
 
+    /**
+     * Nível do áudio capturado (pico/RMS em dBFS), publicado a 20 Hz.
+     *
+     * Fica fora do [UiState] de propósito: o medidor do console é a única
+     * coisa que precisa reagir a 20 Hz — o resto da tela não pode ser
+     * recomposto a cada frame de 10 ms.
+     */
+    private val _level = MutableStateFlow(AudioLevel.SILENCE)
+    val level: StateFlow<AudioLevel> = _level.asStateFlow()
+
     private var discoveryJob: Job? = null
     private var controlJob: Job? = null
     private var audioJob: Job? = null
+    private var levelJob: Job? = null
     private var pingJob: Job? = null
     private var controlSession: ControlSession? = null
     private var audioBinder: AudioCaptureService.LocalBinder? = null
@@ -171,6 +198,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _state.update { it.copy(scanning = false) }
     }
 
+    /**
+     * Reinicia a varredura do beacon (refresh manual do operador).
+     *
+     * Diferente de [startDiscovery], que é no-op se já está varrendo: aqui a
+     * varredura recomeça de verdade.
+     */
+    fun refreshDiscovery() {
+        stopDiscovery()
+        startDiscovery()
+    }
+
     /** Atualiza a lista de servidores com o beacon recebido. */
     private fun onServerFound(server: DiscoveredServer) {
         _state.update { current ->
@@ -189,9 +227,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     /** Conecta ao PC e inicia o handshake (`hello` → `welcome`). */
     fun connect(server: DiscoveredServer) {
-        if (_state.value.phase != Phase.Idle) return
+        val phase = _state.value.phase
+        // `ControlLost` reconecta: o controle caiu, mas o áudio pode seguir.
+        if (phase != Phase.Idle && phase != Phase.ControlLost) return
 
         viewModelScope.launch {
+            // Reconexão: o áudio antigo precisa sair antes do novo subir
+            // (`ACTION_STOP` é assíncrono — parar e subir na hora mata o
+            // stream novo).
+            if (phase == Phase.ControlLost) {
+                stopAudioService()
+                delay(150)
+            }
+
             _state.update {
                 it.copy(phase = Phase.Connecting, server = server, error = null, stats = null)
             }
@@ -251,11 +299,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             _state.update {
                 it.copy(
                     phase = Phase.Idle,
+                    controlUp = false,
                     server = null,
                     sessionId = null,
                     codec = null,
                     stats = null,
                     audio = StreamingStatus(),
+                    rttMs = null,
                     error = null,
                 )
             }
@@ -270,6 +320,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     _state.update {
                         it.copy(
                             phase = Phase.Connected,
+                            controlUp = true,
                             sessionId = message.sessionId,
                             codec = message.codec,
                             // O PC é o mixer: mute e ganho em vigor lá valem
@@ -301,7 +352,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     restartStreamingWith(message.codec)
                 }
 
-                is ControlMessage.Pong -> latencyProbe.onPong(message.t0Ms, message.t1Ms)
+                is ControlMessage.Pong -> {
+                    latencyProbe.onPong(message.t0Ms, message.t1Ms)
+                    _state.update { it.copy(rttMs = latencyProbe.rttMs) }
+                }
 
                 is ControlMessage.Error -> _state.update {
                     it.copy(error = "${message.code}: ${message.message}")
@@ -311,14 +365,29 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
 
-        // O fluxo terminou: o PC encerrou a conexão.
-        stopAudioService()
+        // O fluxo terminou: o controle WS caiu (o PC encerrou a sessão ou a
+        // rede foi embora).
+        //
+        // O áudio UDP **não** é derrubado aqui: os dois links são
+        // independentes e o operador precisa saber o que ainda funciona. O
+        // celular segue emitindo frames para `:41235`; o PC é quem decide se
+        // ainda aceita (a allowlist dele cai quando a sessão de controle
+        // fecha — por isso o estado é "enviando sem confirmação", nunca
+        // "recebendo").
+        controlSession = null
+        pingJob?.cancel()
+        pingJob = null
+
         // Volta a procurar PCs (o beacon do PC é retomado quando a sessão
-        // termina).
+        // termina) — é o caminho da reconexão.
         startDiscovery()
         refreshMicDevices()
         _state.update {
-            it.copy(phase = Phase.Idle, error = "conexão encerrada pelo PC")
+            it.copy(
+                controlUp = false,
+                phase = if (it.audio.active) Phase.ControlLost else Phase.Idle,
+                error = "controle WS caiu",
+            )
         }
     }
 
@@ -499,10 +568,23 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         _state.update { current ->
                             current.copy(
                                 audio = status,
-                                phase = if (status.active) Phase.Streaming else current.phase,
+                                // A fase segue os DOIS links: com o controle
+                                // de pé o áudio é `Streaming`; sem controle é
+                                // `ControlLost` (estado parcial explícito).
+                                phase = when {
+                                    !status.active -> current.phase
+                                    current.controlUp -> Phase.Streaming
+                                    else -> Phase.ControlLost
+                                },
                             )
                         }
                     }
+                }
+
+                // O nível vem em 20 Hz: sai do `UiState` para não recompor a
+                // tela inteira a cada frame de 10 ms.
+                levelJob = viewModelScope.launch {
+                    binder.level.collect { _level.value = it }
                 }
             }
 
@@ -510,6 +592,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 audioBinder = null
                 audioJob?.cancel()
                 audioJob = null
+                levelJob?.cancel()
+                levelJob = null
             }
         }
 
@@ -523,7 +607,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
         audioJob?.cancel()
         audioJob = null
+        levelJob?.cancel()
+        levelJob = null
         audioBinder = null
+        _level.value = AudioLevel.SILENCE
 
         serviceConnection?.let { connection ->
             runCatching { context.unbindService(connection) }

@@ -16,25 +16,36 @@ Micshare/
 │   ├── arquitetura.md            # Full architecture (protocol, jitter buffer, discovery, latency budget)
 │   ├── roadmap.md                # Phases with verifiable gates (~6 weeks to MVP)
 │   ├── latencia.md               # Latency measurement methodology (acoustic + software)
+│   ├── decisoes-ux.md            # UX decisions pending human review + integration pendencies
 │   ├── briefing-original.md      # Original briefing
 │   ├── operacao-segredos.md      # Secret rotation + git-filter-repo runbook
 │   └── archive/                  # Historical docs (sprint results, correction plans)
+├── packages/tokens/              # Design system (single source) + generator
+│   ├── tokens.json               # THE source: color, type, spacing, radius, motion
+│   ├── build-tokens.mjs          # Generates CSS (PC/web), Kotlin (Android), Swift (iOS)
+│   └── dist/tokens.css           # Generated, versioned
+├── web/                          # GitHub Pages — "Ficha Técnica & Demonstração" (Vite + TS)
 ├── pc/                           # PC server UI (Rust + Tauri 2) — main binary
-│   ├── src/                      # React 18 + TypeScript + Vite frontend
-│   │   ├── components/           # ServerStatus, DeviceSelector, ControlsPanel, StatsPanel, LogConsole
+│   ├── src/                      # React 18 + TypeScript + Vite frontend — "Console de Mesa"
+│   │   ├── components/           # TopBar, HeroMeter, TelemetryStrip, DeviceRail, DiagnosticsPanel,
+│   │   │                          # LoopbackTest, LogConsole, MiniStrip, CodecSelector
+│   │   ├── diagnostics.ts        # Diagnostic report (pure, redacted) + node check
 │   │   ├── hooks/                # useServer for Tauri commands
 │   │   └── types/                # TypeScript types
 │   └── src-tauri/                # Rust backend
 │       ├── src/
 │       │   ├── audio/            # jitter.rs (BTreeMap buffer + PLC/fade), sink.rs (cpal),
-│       │   │                      # latency.rs (network latency), resample.rs, mod.rs (pipeline)
+│       │   │                      # latency.rs (network latency), level.rs (VU/PPM meter),
+│       │   │                      # resample.rs, mod.rs (pipeline)
 │       │   ├── control/mod.rs    # WebSocket control server
 │       │   ├── discovery/mod.rs  # UDP beacon sender/listener
 │       │   ├── protocol/         # mod.rs, audio.rs, ctrl.rs — binary protocol + control messages
 │       │   ├── server.rs         # MicshareServer orchestration
-│       │   ├── commands.rs       # Tauri commands (start/stop, config, devices)
+│       │   ├── commands.rs       # Tauri commands (start/stop, config, devices, level, kick, loopback)
+│       │   ├── tray.rs           # System tray icon
 │       │   ├── lib.rs            # Library entry point
 │       │   └── main.rs           # App entry point
+│       ├── capabilities/         # ACL (core:default — events + window)
 │       ├── examples/             # serve, devices, hot_swap, discovery_probe, lossy_client
 │       ├── tests/                # audio/control/discovery + fixtures (opus-jni-10ms.bin)
 │       ├── tauri.conf.json       # Tauri config (window, NSIS/MSI, store plugin)
@@ -46,10 +57,11 @@ Micshare/
 │       ├── audio/                # AudioCapture, AudioCaptureService (foreground), AudioEffects (AEC/NS),
 │       │                          # AudioSourcePlan, CaptureClock, CaptureConfig, FrameAssembler,
 │       │                          # MicDevices, StatusThrottle, StreamingStatus, TestTone, WakeLockPolicy,
-│       │                          # OpusEncoder (JNI), OpusPacket + CodecProbe + CodecPlan (gate do seletor)
+│       │                          # LevelMeter (pico/RMS dBFS), OpusEncoder (JNI), OpusPacket + CodecProbe
+│       │                          # + CodecPlan (gate do seletor)
 │       ├── network/              # AudioSender (UDP), ControlClient (WS), BeaconListener
 │       ├── protocol/             # header e mensagens de controle (espelho do Rust)
-│       ├── ui/                   # Compose: MainScreen, DiscoverySection, SessionSection, AudioInputSection
+│       ├── ui/                   # Compose: tela única "Transmissor de Bolso"
 │       └── viewmodel/            # MainViewModel (descoberta → sessão → streaming)
 ├── ios/                          # Cliente iOS (Swift, xtool)
 │   ├── MicshareWire/             # pacote Foundation-only: o contrato do wire (fonte única, testável no Linux)
@@ -80,6 +92,30 @@ Micshare/
 | **Mobile Voice Quality** | AEC/NS via `android.media.audiofx` when the source is `MIC`; `VOICE_COMMUNICATION` relies on the HAL (app applies nothing); `UNPROCESSED` stays raw | Avoids double processing and keeps the source honest |
 | **Security (MVP)** | No encryption; IP allowlist for audio; strict packet validation | LAN threat model; WebRTC/SRTP deferred to a later phase if needed |
 
+## Design System ("Estúdio Acústico Analógico-Digital")
+
+`packages/tokens/tokens.json` é a **fonte única**. `node packages/tokens/build-tokens.mjs`
+gera `packages/tokens/dist/tokens.css` (PC e página), `ui/theme/Tokens.kt` (Android) e
+`Sources/Micshare/UI/Tokens.swift` (iOS). Os arquivos gerados são versionados (o build
+mobile não depende do Node) e o CI roda `npm run tokens:check` para barrar drift.
+
+| Papel | Valor | Onde |
+|---|---|---|
+| Fundo / superfície | `#0E100F` / `#161918` | toda a UI |
+| Borda hairline | `rgba(235,232,224,0.09)` | painéis, listas, separadores |
+| Texto primário / secundário | `#EBE8E0` / `#9A968C` | — |
+| Cobre (live, ganho, atenção) | `#E07A38` | medidor, GO LIVE, clip próximo |
+| Sálvia (link UDP estável) | `#6FA385` | beacon, sessão conectada, sinal saudável |
+| Vermelho seco (clip, dropouts) | `#C94A38` | clip, erro, latência crítica |
+
+Regras que valem para as três pontas: sem roxo/ciano neon, sem gradiente arco-íris,
+sem glassmorphism de SaaS; borda de 1px e tipografia densa; números (`ms`, jitter,
+`seq`, portas `41234`/`41235`/`41236`) em monoespaçada com `tabular-nums`.
+
+**As portas e o header do protocolo não moram no design system**: quem manda neles é o
+código do protocolo (`pc/src-tauri/src/protocol/`, `mobile/.../protocol/`,
+`ios/MicshareWire/`).
+
 ## Requirements
 
 - Node **24+** (what CI uses), Rust **1.85+** (edition 2024), JDK **21**, Android SDK 35, NDK **27.2.12479018** + CMake **3.22.1** (the Android app compiles the vendored libopus), and `cmake` for the PC build (crate `opus` builds libopus bundled)
@@ -89,6 +125,8 @@ Micshare/
 ### Root (monorepo)
 ```bash
 npm run typecheck          # Type-check pc
+npm run tokens:build       # Regenerate the design system (CSS + Kotlin + Swift) from tokens.json
+npm run tokens:check       # Fail if the generated tokens are out of date (runs in CI)
 node scripts/set-version.mjs 0.6.0         # Bump the version in every manifest
 node scripts/set-version.mjs --check 0.6.0 # Verify version consistency
 ```
@@ -97,6 +135,7 @@ node scripts/set-version.mjs --check 0.6.0 # Verify version consistency
 ```bash
 npm --prefix pc run dev         # Dev mode (frontend + Rust backend)
 npm --prefix pc run build       # Build frontend only
+npm --prefix pc run test        # Check da redaction do relatório de diagnóstico
 npm --prefix pc run tauri:dev   # Tauri dev (full app)
 npm --prefix pc run tauri:build # Build native installer (MSI + NSIS)
 cd pc/src-tauri && cargo test   # Run Rust backend tests
@@ -154,6 +193,8 @@ cd mobile
 - Runs in a foreground service (`AudioCaptureService`); status is published at 2 Hz (`StatusThrottle`)
 - AEC/NS come from `android.media.audiofx` (`AudioEffects`); `AudioSourcePlan` picks them per source: `MIC` applies the available effects, `VOICE_COMMUNICATION` applies none (the HAL already processes), `UNPROCESSED` stays raw
 - `MicDevices` lists input devices (`getDevices(GET_DEVICES_INPUTS)`) and applies `record.setPreferredDevice`
+- `LevelMeter` measures the captured buffer (peak + RMS, dBFS floored at -60) and publishes it at 20 Hz on its own `StateFlow` (`AudioCaptureService.level` → `MainViewModel.level`) — only the console meter reads it, so the rest of the UI is not recomposed at frame rate
+- The two links are independent: the WS control link (`:41236`) can die while the UDP audio link (`:41235`) keeps sending (`Phase.ControlLost`). The phone only knows it is **emitting** — the PC's allowlist drops the IP when its control session ends, so the UI says "enviando sem confirmação", never "recebendo"
 - `TestTone` plays the 1 kHz beep used by the acoustic measurement (`scripts/onset-diff.py`)
 
 ## Current Status (v0.6.0)

@@ -69,11 +69,12 @@ class MainActivity : ComponentActivity() {
 
                 MainScreen(
                     state = state,
+                    level = viewModel.level,
                     onConnect = ::connectToServer,
                     onDisconnect = viewModel::disconnect,
                     onToggleMute = viewModel::toggleMute,
                     onVolumeChange = viewModel::setVolume,
-                    onRefresh = viewModel::startDiscovery,
+                    onRefresh = viewModel::refreshDiscovery,
                     onAudioSourceChange = viewModel::setAudioSource,
                     onMicChange = viewModel::setMicDevice,
                     onAgcChange = viewModel::setAgcEnabled,

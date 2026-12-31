@@ -33,7 +33,15 @@ final class AudioCapture {
         self.onFrame = onFrame
     }
 
-    func start(host: String, port: UInt16, codec: String = MicshareProtocol.codecPCM16) throws {
+    /// - Parameters:
+    ///   - mode: modo da `AVAudioSession` — `.voiceChat` liga o cancelamento
+    ///     de eco e o filtro de ruído do sistema, `.measurement` entrega o
+    ///     sinal cru. É a escolha do usuário (ver `AudioInput`).
+    ///   - onLink: sinal do link UDP — `(noAr, motivo)`. O áudio e o controle
+    ///     são canais separados: a UI precisa saber quando este cai.
+    func start(host: String, port: UInt16, codec: String = MicshareProtocol.codecPCM16,
+               mode: AVAudioSession.Mode = .voiceChat,
+               onLink: @escaping @Sendable (Bool, String?) -> Void) throws {
         guard !isRunning else { return }
         self.codec = codec
         if codec == MicshareProtocol.codecOpus {
@@ -52,7 +60,7 @@ final class AudioCapture {
             }
         }
         let session = AVAudioSession.sharedInstance()
-        try session.setCategory(.playAndRecord, mode: .voiceChat,
+        try session.setCategory(.playAndRecord, mode: mode,
                                 options: [.defaultToSpeaker, .allowBluetoothHFP, .allowBluetoothA2DP])
         try session.setActive(true, options: .notifyOthersOnDeactivation)
         try session.setPreferredSampleRate(Double(MicshareProtocol.sampleRate))
@@ -113,7 +121,11 @@ final class AudioCapture {
             }
         }
 
-        sender = AudioSender(host: host, port: port)
+        sender = AudioSender(
+            host: host, port: port,
+            onReady: { onLink(true, nil) },
+            onFailure: { motivo in onLink(false, motivo) }
+        )
         try engine.start()
         isRunning = true
     }

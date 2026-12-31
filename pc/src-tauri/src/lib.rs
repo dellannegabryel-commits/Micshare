@@ -7,6 +7,7 @@ pub mod error;
 pub mod protocol;
 pub mod server;
 pub mod state;
+pub mod tray;
 
 use state::AppState;
 use tauri::Emitter;
@@ -14,6 +15,8 @@ use tauri::Emitter;
 pub fn run() {
     tauri::Builder::default()
         .manage(AppState::new())
+        // A bandeja é feature do próprio Tauri 2 (feature `tray-icon`),
+        // não plugin separado: o módulo `tray` monta o ícone no setup.
         .invoke_handler(tauri::generate_handler![
             commands::get_server_config,
             commands::save_server_config,
@@ -33,8 +36,19 @@ pub fn run() {
             commands::stop_discovery,
             commands::install_vbcable,
             commands::open_log_folder,
+            commands::get_host_info,
+            commands::get_level,
+            commands::kick_session,
+            commands::run_loopback_test,
         ])
         .setup(|app| {
+            // Bandeja: o console volta a ser alcançável mesmo com a janela fechada.
+            {
+                use tauri::Manager;
+                let ready = tray::build(app.handle());
+                app.state::<AppState>().set_tray_ready(ready);
+            }
+
             // Auto-start: inicia o servidor no launch e emite `server-status`.
             // Falhas ficam registradas em `AppState::last_error` para a UI exibir.
             let handle = app.handle().clone();
@@ -53,6 +67,8 @@ pub fn run() {
                 } else {
                     // Reutiliza o emitter de stats a 1 Hz.
                     commands::spawn_stats_emitter(handle.clone());
+                    // O medidor precisa de cadência alta: 25 Hz.
+                    commands::spawn_level_emitter(handle.clone());
                     let _ = handle.emit(
                         commands::EVENT_STATUS,
                         commands::StatusEvent {

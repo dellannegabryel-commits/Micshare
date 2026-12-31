@@ -10,7 +10,8 @@ use serde::Serialize;
 use tokio::task::JoinHandle;
 
 use crate::audio::{
-    AudioConfig, AudioControls, AudioPipeline, JitterMetrics, LatencyTracker, VOLUME_UNITY,
+    AudioConfig, AudioControls, AudioPipeline, JitterMetrics, LatencyTracker, LevelSnapshot,
+    VOLUME_UNITY,
 };
 use crate::config::ServerConfig;
 use crate::control::{ControlConfig, ControlServer, ControlStats, SessionEvent, SessionInfo};
@@ -24,6 +25,41 @@ pub const TARGET_BUFFER_MS: u16 = 20;
 
 /// Intervalo de publicação das métricas no canal de controle.
 const STATS_INTERVAL: Duration = Duration::from_secs(1);
+
+/// Identidade do host na LAN — o que o topo do console mostra.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HostInfo {
+    /// Nome anunciado no beacon (hostname do PC por padrão).
+    pub name: String,
+    /// IP IPv4 do host na LAN (`None` se só houver loopback).
+    pub ip: Option<String>,
+    /// Porta do beacon de descoberta (UDP broadcast).
+    pub discovery_port: u16,
+    /// Porta do áudio (UDP unicast).
+    pub audio_port: u16,
+    /// Porta do controle (WebSocket).
+    pub control_port: u16,
+    /// `true` quando o ícone de bandeja existe.
+    ///
+    /// A UI usa isso para não oferecer "enviar para a bandeja" quando não há
+    /// bandeja: esconder a janela sem ícone para trazê-la de volta é o
+    /// caminho para o usuário perder o console.
+    pub tray: bool,
+}
+
+/// Monta a identidade do host a partir da configuração.
+#[must_use]
+pub fn host_info(config: &ServerConfig, tray: bool) -> HostInfo {
+    HostInfo {
+        name: config.name.clone().unwrap_or_else(default_host_name),
+        ip: crate::discovery::targets::local_ipv4().map(|ip| ip.to_string()),
+        discovery_port: crate::protocol::DISCOVERY_PORT,
+        audio_port: config.audio_port,
+        control_port: config.ctrl_port,
+        tray,
+    }
+}
 
 /// Estatísticas agregadas do servidor, espelhando `ServerStats` no frontend.
 #[derive(Debug, Clone, Serialize)]
@@ -341,6 +377,19 @@ impl Server {
     #[must_use]
     pub fn audio(&self) -> Option<&Arc<AudioPipeline>> {
         self.audio.as_ref()
+    }
+
+    /// Nível atual do áudio que entra no PC (pico/RMS/peak hold).
+    #[must_use]
+    pub fn level(&self) -> LevelSnapshot {
+        self.audio
+            .as_ref()
+            .map_or_else(LevelSnapshot::silent, |audio| audio.level_snapshot())
+    }
+
+    /// Expulsa a sessão de um IP (ver [`ControlServer::kick`]).
+    pub async fn kick(&self, ip: &str) -> bool {
+        self.control.kick(ip).await
     }
 
     /// Encerra todos os subsistemas.

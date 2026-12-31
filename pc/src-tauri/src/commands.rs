@@ -6,17 +6,20 @@
 use tauri::{AppHandle, Emitter, State};
 
 use crate::audio::sink::output_devices;
+use crate::audio::{LevelSnapshot, LoopbackReport};
 use crate::config::ServerConfig;
 use crate::control::SessionInfo;
 use crate::discovery::beacon::BeaconStatus;
 use crate::error::CommandError;
-use crate::server::ServerStats;
+use crate::server::{HostInfo, ServerStats};
 use crate::state::AppState;
 
 /// Evento emitido quando o estado do servidor muda (rodando/parado/erro).
 pub const EVENT_STATUS: &str = "server-status";
 /// Evento emitido a 1 Hz com as métricas do servidor.
 pub const EVENT_STATS: &str = "server-stats";
+/// Evento emitido a 25 Hz com o nível do áudio (pico/RMS/peak hold).
+pub const EVENT_LEVEL: &str = "meter-level";
 
 /// Payload do evento `server-status`.
 #[derive(Debug, Clone, serde::Serialize)]
@@ -59,6 +62,7 @@ pub async fn start_server(
     match &result {
         Ok(()) => {
             spawn_stats_emitter(app.clone());
+            spawn_level_emitter(app.clone());
             let _ = app.emit(
                 EVENT_STATUS,
                 StatusEvent {
@@ -94,6 +98,52 @@ pub async fn stop_server(app: AppHandle, state: State<'_, AppState>) -> Result<(
         },
     );
     Ok(())
+}
+
+/// Identidade do host na LAN: nome, IP e as três portas.
+///
+/// O topo do console mostra isso — e o comando funciona mesmo com o servidor
+/// parado, porque o celular precisa saber para onde apontar de qualquer jeito.
+#[tauri::command]
+pub async fn get_host_info(state: State<'_, AppState>) -> Result<HostInfo, CommandError> {
+    Ok(state.host_info().await)
+}
+
+/// Nível atual do áudio (pico/RMS/peak hold), em dBFS.
+#[tauri::command]
+pub async fn get_level(state: State<'_, AppState>) -> Result<LevelSnapshot, CommandError> {
+    Ok(state.level().await)
+}
+
+/// Expulsa a sessão de um celular. O IP fica barrado até o PC reiniciar.
+///
+/// O `Bye` fecha o WebSocket e o áudio do IP é revogado na hora — o silêncio
+/// é imediato, não no próximo heartbeat.
+#[tauri::command]
+pub async fn kick_session(state: State<'_, AppState>, ip: String) -> Result<bool, CommandError> {
+    Ok(state.kick(&ip).await)
+}
+
+/// Autoteste do caminho interno: header → PCM → ganho → medidor.
+///
+/// Não substitui o teste de hardware: ele prova que o contrato do wire e a
+/// matemática do ganho estão certainos **no PC**, sem depender da rede nem
+/// do cabo virtual.
+#[tauri::command]
+pub async fn run_loopback_test(state: State<'_, AppState>) -> Result<LoopbackReport, CommandError> {
+    let server = state
+        .server()
+        .await
+        .ok_or_else(|| CommandError::new("serverNotRunning", "servidor não está rodando"))?;
+
+    let audio = server.audio().ok_or_else(|| {
+        CommandError::new(
+            "audioUnavailable",
+            "pipeline de áudio indisponível (sem dispositivo de saída)",
+        )
+    })?;
+
+    Ok(audio.loopback_probe())
 }
 
 /// Estatísticas agregadas do servidor (polling de fallback da UI).
@@ -281,5 +331,42 @@ pub fn spawn_stats_emitter(app: AppHandle) {
     // Um único emitter por app: aborta a task anterior antes de instalar a nova.
     tauri::async_runtime::spawn(async move {
         app.state::<AppState>().install_stats_emitter(handle).await;
+    });
+}
+
+/// Spawna a task que emite `meter-level` a 25 Hz.
+///
+/// 25 Hz é a cadência mínima para o medidor parecer contínuo sem inundar o
+/// webview de eventos. Idempotente como o emitter de stats: a task anterior é
+/// abortada antes de a nova entrar.
+pub fn spawn_level_emitter(app: AppHandle) {
+    use tauri::Manager;
+
+    let handle = tauri::async_runtime::spawn({
+        let app = app.clone();
+        async move {
+            let mut ticker = tokio::time::interval(std::time::Duration::from_millis(40));
+            ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+
+            loop {
+                ticker.tick().await;
+
+                let state = app.state::<AppState>();
+
+                // Sai do loop quando o servidor para de rodar.
+                if !state.is_running().await {
+                    break;
+                }
+
+                let snapshot = state.level().await;
+                if app.emit(EVENT_LEVEL, &snapshot).is_err() {
+                    break; // Janela fechada.
+                }
+            }
+        }
+    });
+
+    tauri::async_runtime::spawn(async move {
+        app.state::<AppState>().install_level_emitter(handle).await;
     });
 }

@@ -50,6 +50,35 @@ pub fn broadcast_targets(port: u16) -> Vec<SocketAddr> {
     targets
 }
 
+/// IPv4 do host na LAN — o endereço que o celular alcança.
+///
+/// Prefere faixas privadas (192.168/10./172.16-31): em uma máquina com
+/// VPN, Hyper-V ou WSS, a primeira interface IPv4 não-loopback pode ser um
+/// adaptador virtual que o celular nunca alcança. Sem nenhuma privada, cai
+/// para a primeira IPv4 não-loopback.
+#[must_use]
+pub fn local_ipv4() -> Option<Ipv4Addr> {
+    let interfaces = if_addrs::get_if_addrs().ok()?;
+
+    let mut fallback: Option<Ipv4Addr> = None;
+    for interface in interfaces {
+        if interface.is_loopback() {
+            continue;
+        }
+        let IfAddr::V4(v4) = interface.addr else {
+            continue;
+        };
+        if v4.ip.is_private() {
+            return Some(v4.ip);
+        }
+        if fallback.is_none() {
+            fallback = Some(v4.ip);
+        }
+    }
+
+    fallback
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

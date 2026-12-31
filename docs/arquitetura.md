@@ -238,10 +238,10 @@ Micshare/
 ├── mobile/                   # cliente Android nativo (Kotlin + Jetpack Compose)
 │   ├── third_party/opus/       # libopus 1.6.1 vendorizado (podado) + UPSTREAM.md
 │   └── app/src/main/java/com/micshare/
-│       ├── audio/                 # AudioRecord + AudioCaptureService, TestTone, OpusEncoder (JNI), OpusPacket, CodecProbe, CodecPlan
+│       ├── audio/                 # AudioRecord + AudioCaptureService, LevelMeter (dBFS), TestTone, OpusEncoder (JNI), OpusPacket, CodecProbe, CodecPlan
 │       ├── network/               # AudioSender (UDP), ControlClient (WS), BeaconListener, LatencyProbe
 │       ├── protocol/              # header e mensagens de controle (espelho do Rust)
-│       ├── ui/                    # Compose: MainScreen, DiscoverySection, SessionSection
+│       ├── ui/                    # Compose: tela única "Transmissor de Bolso" (MainScreen, console, anel de nível)
 │       └── viewmodel/             # MainViewModel (descoberta → sessão → streaming)
 ├── ios/                      # cliente iOS (Swift, build por xtool)
 │   ├── MicshareWire/          # pacote Foundation-only: o contrato do wire (fonte única)

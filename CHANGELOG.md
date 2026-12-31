@@ -4,6 +4,13 @@
 
 ### Added
 
+- **Design system "Estúdio Acústico Analógico-Digital"** (`packages/tokens/`): uma fonte de verdade (`tokens.json`) com cor, tipografia, espaçamento e raio, e um gerador sem dependências que emite CSS (PC e página), Kotlin (Compose) e Swift (SwiftUI). Os artefatos são versionados — o build mobile não depende do Node — e o CI roda `npm run tokens:check` para barrar drift
+- **Console de Mesa** (PC): top bar de 44 px (host LAN, IP, seletor do sink virtual, beacon `:41234`, bandeja e mini-strip), medidor horizontal de pico/RMS com peak hold e marcas em dBFS, faixa única de telemetria (RTT, jitter buffer, perda, formato do PCM) e coluna de entorno com dispositivos conectados, autoteste de loopback e cópia do diagnóstico
+- **Medidor de nível real no PC** (`audio/level.rs`): pico, RMS e peak hold em dBFS, medidos no ingest depois do ganho remoto, publicados no evento `meter-level` a 25 Hz. O medidor mostra o que sai no cabo virtual, não o que o celular mandou
+- **Comandos novos do Tauri**: `get_host_info` (nome, IP e as três portas), `get_level`, `kick_session` (expulsa a sessão e barra o IP de reconectar até o PC reiniciar) e `run_loopback_test` (autoteste header → PCM → ganho → medidor, sem depender de hardware)
+- **Ícone de bandeja** (`tray.rs`): o console continua acessível — e parável — com a janela fechada
+- **Relatório de diagnóstico com redaction**: nome e IP do PC e IPs dos celulares ficam ocultos por padrão; `pc/scripts/diagnostics-check.mjs` faz o check da redaction no CI
+- **`capabilities/default.json`**: o console passa a ter `core:default`, que é o que permite ao frontend ouvir os eventos do backend
 - **LICENSE (MIT) na raiz** e `THIRD_PARTY_NOTICES.md` com o aviso BSD-3-Clause do libopus 1.6.1 vendorizado e as licenças das dependências diretas de Rust/npm/Android/iOS. O repositório não tinha licença declarada em nenhum manifesto
 - **`SECURITY.md`**: política de reporte (GitHub Security Advisories), versão suportada e o modelo de ameaça do Micshare — o que o app garante (allowlist de IP, validação estrita do pacote, limite de 1 KB no WebSocket) e o que ele explicitamente não garante (sem criptografia, sem PIN, sem login na UI do PC)
 - **`docs/operacao-segredos.md`**: runbook de rotação e de limpeza de histórico com `git-filter-repo`, com os comandos exatos para os quatro casos (valor literal em todo o histórico, arquivo específico, commit específico, remoção de vendorizado grande)
@@ -12,6 +19,7 @@
 
 ### Changed
 
+- **PC: a UI saiu do glassmorphism de SaaS** (cards soltos, azul-claro, gradientes) para o layout de bancada — superfícies dark quentes, borda hairline de 1 px, tipografia densa e números monoespaçados com `tabular-nums` em `ms`, jitter, sequência e portas
 - **iOS: o contrato do wire virou um pacote compartilhado** (`ios/MicshareWire/`). Havia duas cópias idênticas do código, mantidas em sincronia por `scripts/check-ios-wire-sync.mjs`; agora o app e os testes consomem o mesmo módulo, e o script saiu. O que o `swift test` verifica no Linux é literalmente o que roda no iPhone
 - **CI**: `ci.yml` passa a usar as mesmas versões das actions que o `release.yml` já usava — todas em Node 24 (`checkout@v7`, `setup-node@v7`, `setup-java@v6`, `cache@v6`, `setup-android@v4`, `gitleaks-action@v3`). A versão anterior rodava em Node 20, que o GitHub já descontinuou nos runners
 - **`.gitattributes`**: `* text=auto eol=lf` em vez de só o `gradlew`. O índice já era 100% LF, mas um checkout no Windows (core.autocrlf) reintroduzia CRLF nos scripts
