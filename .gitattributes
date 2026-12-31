@@ -1,2 +1,41 @@
-# Mantem o wrapper do Gradle com LF: em Linux, CRLF quebra o script ("\r: command not found").
+# Normaliza o fim de linha: LF no repositório E na área de trabalho.
+# Sem esta regra, um checkout no Windows (core.autocrlf=true) grava CRLF nos
+# scripts e o shebang quebra em Linux/macOS ("/usr/bin/env: 'python3\r':
+# No such file or directory"). O índice já é 100% LF — esta regra só impede
+# que um checkout futuro reintroduza CRLF.
+* text=auto eol=lf
+
+# O wrapper do Gradle precisa de LF: em Linux, CRLF quebra o script
+# ("\r: command not found").
 mobile/gradlew text eol=lf
+
+# Binários: nunca converter nem normalizar.
+*.png    binary
+*.jpg    binary
+*.jpeg   binary
+*.gif    binary
+*.webp   binary
+*.ico    binary
+*.icns   binary
+*.bmp    binary
+*.mp3    binary
+*.wav    binary
+*.ttf    binary
+*.otf    binary
+*.jar    binary
+*.aab    binary
+*.apk    binary
+*.exe    binary
+*.msi    binary
+*.so     binary
+*.dylib  binary
+*.a      binary
+*.lib    binary
+*.bin    binary
+*.pdf    binary
+*.zip    binary
+*.gz     binary
+*.keystore binary
+*.jks    binary
+*.p12    binary
+*.pfx    binary

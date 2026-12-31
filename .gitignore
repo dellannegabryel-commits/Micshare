@@ -12,6 +12,7 @@ build/
 
 # Gradle
 .gradle/
+.kotlin/
 
 # Rust
 target/
@@ -20,6 +21,8 @@ target/
 # OS
 .DS_Store
 Thumbs.db
+ehthumbs.db
+desktop.ini
 
 # Logs
 *.log
@@ -48,6 +51,10 @@ yarn-error.log*
 
 # Keystore and secrets (generated locally, not committed)
 *.keystore
+*.jks
+*.p12
+*.pfx
+*.mobileprovision
 github-secrets.txt
 keystore-base64.txt
 generate-keystore.sh
@@ -61,3 +68,18 @@ mobile/local.properties
 
 # Output do build nativo (NDK/CMake): regenerável, não pertence ao repo
 mobile/app/.cxx/
+
+# Swift / xtool (o ios/.gitignore cobre o escopo do iOS; aqui, o repo todo)
+.build/
+.swiftpm/
+DerivedData/
+xcuserdata/
+*.ipa
+
+# Android release solto
+mobile/app/release/
+
+# JVM
+*.hprof
+hs_err_pid*.log
+replay_pid*.log
