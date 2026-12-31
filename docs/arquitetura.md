@@ -1,6 +1,6 @@
 # Arquitetura — Micshare (microfone P2P em rede local)
 
-Versão 0.5 · complementa `docs/documenta_o_de_arquitetura_microfone_p2p.md` (briefing original), ao qual corrige nos pontos marcados com **Δ**.
+Versão 0.5 · complementa `docs/briefing-original.md` (briefing original), ao qual corrige nos pontos marcados com **Δ**.
 
 ## 1. Objetivo
 
@@ -214,7 +214,8 @@ Micshare/
 │   ├── arquitetura.md        # este documento
 │   ├── roadmap.md            # fases e gates
 │   ├── latencia.md           # metodologia de medição de latência
-│   └── documenta_o_de_arquitetura_microfone_p2p.md   # briefing original
+│   ├── briefing-original.md  # briefing original
+│   └── archive/              # documentos históricos
 ├── pc/                       # servidor PC principal (Rust + Tauri 2) — binário nativo
 │   ├── src/                  # React 18 + TypeScript + Vite frontend
 │   │   ├── components/
@@ -340,4 +341,4 @@ No MVP:
 - **Integração local:** servidor UDP + cliente fake em `127.0.0.1` enviando 500 frames, assert de frames recebidos / gaps contados / buffer estabilizado.
 - **Codec:** `audio::codec::tests` no PC (autoteste do libopus, célula por sessão, duração errada rejeitada); `OpusPacketTest.kt`/`CodecPlanTest.kt` na JVM (TOC de 10/20/2.5/5 ms, estéreo, code agregado, configs reservados) e os equivalentes em Swift. `opus_decodifica_o_fixture_vindo_do_jni_android` decodifica um pacote produzido pelo JNI do Android, provando a interop sem aparelho.
 - **Simulação de rede ruim:** `pc/src-tauri/examples/lossy_client.rs` (`--drop-pct`, `--jitter-ms`, `--count`, `--codec pcm16|opus`) — sem depender de `tc/netem` (não existe no Windows).
-- **Manual cross-device:** checklist em `docs/sprint-01-resultado.md`, com evidência (log de stats, gravação do áudio no PC).
+- **Manual cross-device:** checklist em `docs/archive/sprint-01-resultado.md`, com evidência (log de stats, gravação do áudio no PC).

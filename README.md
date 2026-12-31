@@ -184,9 +184,11 @@ Micshare/
 │   ├── generate-icons.py          # gera os ícones do Tauri e do Android a partir do master
 │   ├── install-vbcable.ps1        # instala o driver do cabo virtual (Windows)
 │   └── onset-diff.py              # mede o onset do bipe de teste (latência acústica)
-├── docs/                          # arquitetura, roadmap, latência, planos
-├── .github/workflows/ci.yml       # CI (rust + node + android) em push e pull_request
+├── docs/                          # arquitetura, roadmap, latência, runbooks
+├── .github/workflows/ci.yml       # CI (rust + node + android + ios + gitleaks) em push e pull_request
 ├── .github/workflows/release.yml  # CI de release (APK + MSI + NSIS) por tag v*.*.*
+├── LICENSE                        # MIT
+├── SECURITY.md                    # política de reporte e modelo de ameaça
 └── package.json                   # workspace npm (pc)
 ```
 
@@ -197,9 +199,10 @@ Micshare/
 | [`docs/arquitetura.md`](docs/arquitetura.md) | topologia, protocolo de áudio (header binário), jitter buffer, controle via WebSocket, descoberta, sessão de controle (allowlist de IP), roteamento para VB-Cable/PipeWire/BlackHole, orçamento de latência, segurança, riscos |
 | [`docs/roadmap.md`](docs/roadmap.md) | fases com gates verificáveis e as decisões de stack (Rust/Tauri no PC, Kotlin/Compose no mobile) |
 | [`docs/latencia.md`](docs/latencia.md) | metodologia de medição de latência ponta a ponta (acústica e por software) e template de relatório |
-| [`docs/sprint-01-resultado.md`](docs/sprint-01-resultado.md) | resultado da sprint 1 e evidência de go/no-go |
-| [`docs/plano-correcoes-painel-controle.md`](docs/plano-correcoes-painel-controle.md) | plano das correções do painel de controle (mute/volume, `isDefault`, discovery, hot-swap de dispositivo) |
-| [`docs/documenta_o_de_arquitetura_microfone_p2p.md`](docs/documenta_o_de_arquitetura_microfone_p2p.md) | briefing original |
+| [`docs/briefing-original.md`](docs/briefing-original.md) | briefing original |
+| [`SECURITY.md`](SECURITY.md) | política de reporte de vulnerabilidade e modelo de ameaça do Micshare |
+| [`docs/operacao-segredos.md`](docs/operacao-segredos.md) | rotação de segredos e limpeza de histórico com `git-filter-repo` |
+| [`docs/archive/`](docs/archive/) | documentos históricos: resultado da sprint 1 e plano de correções do painel de controle |
 
 ## Estado atual
 

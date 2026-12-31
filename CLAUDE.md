@@ -12,12 +12,13 @@ Architecture: `Phone (Android/Kotlin) → UDP/Wi-Fi → PC (Rust + Tauri 2) → 
 
 ```
 Micshare/
-├── docs/                          # Architecture, roadmap, sprint docs
+├── docs/                          # Architecture, roadmap, latency docs
 │   ├── arquitetura.md            # Full architecture (protocol, jitter buffer, discovery, latency budget)
 │   ├── roadmap.md                # Phases with verifiable gates (~6 weeks to MVP)
-│   ├── sprint-01-resultado.md    # Sprint 1 results & go/no-go evidence
 │   ├── latencia.md               # Latency measurement methodology (acoustic + software)
-│   └── documenta_o_de_arquitetura_microfone_p2p.md  # Original briefing
+│   ├── briefing-original.md      # Original briefing
+│   ├── operacao-segredos.md      # Secret rotation + git-filter-repo runbook
+│   └── archive/                  # Historical docs (sprint results, correction plans)
 ├── pc/                           # PC server UI (Rust + Tauri 2) — main binary
 │   ├── src/                      # React 18 + TypeScript + Vite frontend
 │   │   ├── components/           # ServerStatus, DeviceSelector, ControlsPanel, StatsPanel, LogConsole
@@ -191,6 +192,7 @@ cd mobile
 
 - Full architecture: `docs/arquitetura.md`
 - Roadmap & gates: `docs/roadmap.md`
-- Sprint 1 results: `docs/sprint-01-resultado.md`
+- Sprint 1 results: `docs/archive/sprint-01-resultado.md`
 - Latency methodology: `docs/latencia.md`
-- Original briefing: `docs/documenta_o_de_arquitetura_microfone_p2p.md`
+- Original briefing: `docs/briefing-original.md`
+- Secret rotation runbook: `docs/operacao-segredos.md`
