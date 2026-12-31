@@ -8,8 +8,8 @@
 //! Falha de bandeja **não** derruba o app: o console continua na janela.
 
 use tauri::menu::{MenuBuilder, MenuItemBuilder};
-use tauri::{AppHandle, Emitter, Manager};
 use tauri::tray::TrayIconBuilder;
+use tauri::{AppHandle, Emitter, Manager};
 
 /// Cria o ícone de bandeja com o menu do console.
 ///
