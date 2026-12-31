@@ -4,9 +4,8 @@ use std::net::{IpAddr, Ipv4Addr};
 use std::sync::{Arc, Mutex};
 
 use micshare_pc_ui_lib::audio::{
-    LevelMeter,
-    AllowedSources, CHANNELS, FRAME_MS, FRAME_SAMPLES, JitterBuffer, RemoteGain, SessionCodecs,
-    VOLUME_UNITY, build_frame, build_frame_codec, receive_frames,
+    AllowedSources, CHANNELS, FRAME_MS, FRAME_SAMPLES, JitterBuffer, LevelMeter, RemoteGain,
+    SessionCodecs, VOLUME_UNITY, build_frame, build_frame_codec, receive_frames,
 };
 use micshare_pc_ui_lib::protocol::AudioCodec;
 use tokio::net::UdpSocket;
