@@ -756,12 +756,12 @@ pub async fn receive_frames(
         };
 
         // Decode/ganho fora do lock: minimiza contenção com o callback RT do sink.
+        // O medidor roda antes do push para não precisar clonar o buffer.
+        level.observe(&samples);
+
         if let Ok(mut guard) = buffer.lock() {
             guard.push_with_ts(header.seq, header.capture_ts, samples);
         }
-
-        // Nível medido depois do ganho remoto: é o que sai no cabo virtual.
-        level.observe(&samples);
     }
 }
 

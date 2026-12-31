@@ -12,7 +12,6 @@ use crate::error::CommandError;
 use crate::server::{Server, ServerStats};
 
 /// Estado gerenciado pela aplicação Tauri.
-#[derive(Default)]
 pub struct AppState {
     config: RwLock<ServerConfig>,
     server: RwLock<Option<Arc<Server>>>,
@@ -27,6 +26,19 @@ pub struct AppState {
     level_emitter: RwLock<Option<tauri::async_runtime::JoinHandle<()>>>,
     /// `true` quando o ícone de bandeja foi criado com sucesso.
     tray_ready: std::sync::atomic::AtomicBool,
+}
+
+impl Default for AppState {
+    fn default() -> Self {
+        Self {
+            config: RwLock::new(ServerConfig::default()),
+            server: RwLock::new(None),
+            last_error: RwLock::new(None),
+            stats_emitter: RwLock::new(None),
+            level_emitter: RwLock::new(None),
+            tray_ready: std::sync::atomic::AtomicBool::new(false),
+        }
+    }
 }
 
 impl AppState {
