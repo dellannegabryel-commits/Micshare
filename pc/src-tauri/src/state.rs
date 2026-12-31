@@ -28,6 +28,9 @@ pub struct AppState {
     tray_ready: std::sync::atomic::AtomicBool,
 }
 
+// `AppState::new()` e `Default` precisam dos mesmos campos; o `AtomicBool`
+// não deriva `Default` no Rust 2024, então o `#[derive(Default)]` foi
+// removido e as duas implementações são manuais.
 impl Default for AppState {
     fn default() -> Self {
         Self {
@@ -50,6 +53,8 @@ impl AppState {
             server: RwLock::new(None),
             last_error: RwLock::new(None),
             stats_emitter: RwLock::new(None),
+            level_emitter: RwLock::new(None),
+            tray_ready: std::sync::atomic::AtomicBool::new(false),
         }
     }
 
