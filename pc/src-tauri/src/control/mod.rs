@@ -167,6 +167,8 @@ pub struct ControlServer {
     probe: RwLock<Option<crate::audio::CodecProbeState>>,
     /// Offset entre o relógio do celular e o do PC (publicado no `ping`).
     offset: Arc<crate::audio::ClockOffset>,
+    /// IPs expulsos pelo operador (não voltam sem ação do usuário).
+    blocked: RwLock<HashSet<String>>,
 }
 
 impl ControlServer {
@@ -188,6 +190,7 @@ impl ControlServer {
             configured: RwLock::new(crate::protocol::ctrl::CODEC_PCM16.to_owned()),
             probe: RwLock::new(None),
             offset: Arc::new(crate::audio::ClockOffset::default()),
+            blocked: RwLock::new(HashSet::new()),
         })
     }
 
@@ -343,6 +346,36 @@ impl ControlServer {
         self.sessions.write().await.clear();
     }
 
+    /// Expulsa a sessão de um IP (e barra o IP de voltar).
+    ///
+    /// O `Bye` fecha o WebSocket; o IP entra na lista de barrados, então um
+    /// `hello` novo é recusado com `kicked`. A limpeza da sessão (allowlist e
+    /// célula de codec) acontece quando a conexão cai de fato — mas o áudio
+    /// é revogado na hora, para o celular parar de injetar som imediatamente.
+    ///
+    /// Retorna `true` se havia sessão para esse IP.
+    pub async fn kick(&self, ip: &str) -> bool {
+        let entries: Vec<SessionEntry> = self.sessions.read().await.values().cloned().collect();
+        let mut kicked = false;
+
+        for entry in entries {
+            if entry.info.ip != ip {
+                continue;
+            }
+            kicked = true;
+            let _ = entry.tx.send(CtrlMessage::Bye);
+            self.allowed.revoke(entry.addr);
+            self.codecs.revoke(entry.addr);
+        }
+
+        if kicked {
+            self.blocked.write().await.insert(ip.to_owned());
+            eprintln!("[controle] sessão de {ip} expulsa pelo operador");
+        }
+
+        kicked
+    }
+
     /// Loop principal: aceita conexões e envia `stats` a 1 Hz.
     pub async fn run(self: Arc<Self>) -> std::io::Result<()> {
         let mut ticker = tokio::time::interval(STATS_INTERVAL);
@@ -476,6 +509,18 @@ impl ControlServer {
                             message: "hello já recebido nesta conexão".into(),
                         });
                         continue;
+                    }
+
+                    // IP expulso pelo operador: a sessão não abre. O barrado
+                    // só sai quando o PC reinicia (ou quando o operador
+                    // limpa a lista) — reconectar não desfaz a expulsão.
+                    if self.blocked.read().await.contains(&ip) {
+                        let _ = tx.send(CtrlMessage::Error {
+                            code: "kicked".into(),
+                            message: "sessão encerrada pelo operador do PC".into(),
+                        });
+                        eprintln!("[controle] {ip} recusado: sessão barrada");
+                        break;
                     }
 
                     if let Some(expected) = &self.config.pairing_token {

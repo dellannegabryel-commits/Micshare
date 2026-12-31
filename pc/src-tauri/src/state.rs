@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use tokio::sync::RwLock;
 
+use crate::audio::LevelSnapshot;
 use crate::config::ServerConfig;
 use crate::control::SessionInfo;
 use crate::discovery::BeaconStatus;
@@ -22,6 +23,8 @@ pub struct AppState {
     /// Usa o `JoinHandle` do runtime do Tauri (o `spawn` de
     /// `tauri::async_runtime` retorna esse tipo, não o do tokio).
     stats_emitter: RwLock<Option<tauri::async_runtime::JoinHandle<()>>>,
+    /// Task emissoa de `meter-level` (mesma política do de stats).
+    level_emitter: RwLock<Option<tauri::async_runtime::JoinHandle<()>>>,
 }
 
 impl AppState {
@@ -118,11 +121,42 @@ impl AppState {
         self.server.read().await.is_some()
     }
 
+    /// Servidor em execução, se houver.
+    pub async fn server(&self) -> Option<Arc<Server>> {
+        self.server.read().await.clone()
+    }
+
     /// Estatísticas agregadas do servidor.
     pub async fn stats(&self) -> ServerStats {
         match self.server.read().await.as_ref() {
             Some(server) => server.stats().await,
             None => ServerStats::default(),
+        }
+    }
+
+    /// Nível atual do áudio (pico/RMS/peak hold).
+    ///
+    /// Sem pipeline de áudio (nenhum dispositivo de saída), devolve silêncio.
+    pub async fn level(&self) -> LevelSnapshot {
+        match self.server.read().await.as_ref() {
+            Some(server) => server.level(),
+            None => LevelSnapshot::silent(),
+        }
+    }
+
+    /// Identidade do host na LAN (nome, IP e as três portas).
+    ///
+    /// Funciona com o servidor parado: o topo do console mostra para onde
+    /// o celular deve apontar mesmo antes de o servidor subir.
+    pub async fn host_info(&self) -> crate::server::HostInfo {
+        crate::server::host_info(&self.config().await)
+    }
+
+    /// Expulsa a sessão de um IP (e barra o IP de voltar).
+    pub async fn kick(&self, ip: &str) -> bool {
+        match self.server.read().await.as_ref() {
+            Some(server) => server.kick(ip).await,
+            None => false,
         }
     }
 
@@ -185,6 +219,17 @@ impl AppState {
     /// isso, duas tasks emitiriam stats em paralelo.
     pub async fn install_stats_emitter(&self, handle: tauri::async_runtime::JoinHandle<()>) {
         let mut slot = self.stats_emitter.write().await;
+        if let Some(previous) = slot.take() {
+            previous.abort();
+        }
+        *slot = Some(handle);
+    }
+
+    /// Registra a task emissoa de `meter-level`, abortando a anterior.
+    ///
+    /// Mesma política do emitter de stats: um emissor só por aplicação.
+    pub async fn install_level_emitter(&self, handle: tauri::async_runtime::JoinHandle<()>) {
+        let mut slot = self.level_emitter.write().await;
         if let Some(previous) = slot.take() {
             previous.abort();
         }

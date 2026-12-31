@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "Permissões do console do Micshare: eventos do backend (status, stats, medidor) e janela.",
+  "windows": ["main"],
+  "permissions": ["core:default"]
+}

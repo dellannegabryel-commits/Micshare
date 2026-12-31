@@ -9,6 +9,7 @@
 pub mod codec;
 pub mod jitter;
 pub mod latency;
+pub mod level;
 pub mod resample;
 pub mod sink;
 
@@ -31,6 +32,7 @@ pub use codec::{
 };
 pub use jitter::{JitterBuffer, JitterMetrics, PopStatus};
 pub use latency::{ClockOffset, LatencyTracker};
+pub use level::{FLOOR_DB as LEVEL_FLOOR_DB, LevelMeter, LevelSnapshot, to_dbfs};
 pub use sink::OutputDevice;
 
 type DynError = Box<dyn std::error::Error + Send + Sync>;
@@ -58,6 +60,22 @@ pub const VOLUME_UNITY: u32 = 1000;
 
 /// Volume máximo em fixed-point: 4000 = 400% (limite do slider da UI).
 pub const VOLUME_MAX: u32 = 4000;
+
+/// Resultado do autoteste do caminho interno (ver [`AudioPipeline::loopback_probe`]).
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LoopbackReport {
+    /// `true` quando o sinal de teste saiu no nível esperado.
+    pub ok: bool,
+    /// Nível esperado na saída (dBFS), já com o ganho remoto aplicado.
+    pub expected_dbfs: f64,
+    /// Nível medido na saída (dBFS).
+    pub measured_dbfs: f64,
+    /// Tolerância aceita (dB).
+    pub tolerance_db: f64,
+    /// Detalhe da falha (vazio quando `ok`).
+    pub detail: String,
+}
 
 /// Ganho aplicado no ingest (mute/volume do celular, via WS).
 ///
@@ -234,6 +252,8 @@ pub struct AudioPipeline {
     controls: AudioControls,
     /// Ganho commanded pelo celular (mute/volume), aplicado no ingest.
     remote_gain: Arc<RemoteGain>,
+    /// Medidor de nível do áudio que entra (pico/RMS/peak hold).
+    level: Arc<LevelMeter>,
     /// Último dispositivo solicitado (substring; `None` = padrão do sistema).
     /// Guardado para rollback quando a troca falha.
     requested_device: Mutex<Option<String>>,
@@ -320,6 +340,9 @@ impl AudioPipeline {
         // `Sync`, e a thread apenas o mantém vivo até o pipeline parar.
         let sink_handle = SinkHandle::spawn(stream);
 
+        // Medidor de nível do console (pico/RMS/peak hold).
+        let level = Arc::new(LevelMeter::new());
+
         let receiver = tokio::spawn(receive_frames(
             socket,
             Arc::clone(&buffer),
@@ -327,6 +350,7 @@ impl AudioPipeline {
             Arc::clone(&allowed),
             latency,
             Arc::clone(&codecs),
+            Arc::clone(&level),
         ));
 
         Ok(Self {
@@ -336,6 +360,7 @@ impl AudioPipeline {
             sink: Mutex::new(sink_handle),
             controls,
             remote_gain,
+            level,
             requested_device: Mutex::new(config.device_substring.clone()),
         })
     }
@@ -483,6 +508,95 @@ impl AudioPipeline {
         }
     }
 
+    /// Nível atual (pico/RMS/peak hold) do áudio que entra no PC.
+    ///
+    /// Consome a janela acumulada: quem chama (o emissor da UI, a 25 Hz)
+    /// precisa do recorte temporal, senão o RMS vira média histórica e a
+    /// agulha não volta ao repouso quando o áudio para.
+    #[must_use]
+    pub fn level_snapshot(&self) -> LevelSnapshot {
+        self.level.take()
+    }
+
+    /// Autoteste do caminho interno: header → PCM → ganho → medidor.
+    ///
+    /// Monta um frame de teste com uma senoide de 1 kHz a -18 dBFS, passa pelo
+    /// mesmo caminho do ingest e confere o nível medido. Testa o contrato do
+    /// wire e a matemática do ganho — **não** testa o cabo virtual nem a rede
+    /// (para isso é preciso hardware).
+    pub fn loopback_probe(&self) -> LoopbackReport {
+        const EXPECTED_DBFS: f64 = -18.0;
+        const TOLERANCE_DB: f64 = 0.5;
+        const FULL_SCALE: f64 = 32768.0;
+
+        let amplitude = (FULL_SCALE * 10f64.powf(EXPECTED_DBFS / 20.0)).round();
+        let pcm: Vec<i16> = (0..FRAME_SAMPLES)
+            .map(|index| {
+                let phase =
+                    2.0 * std::f64::consts::PI * 1_000.0 * (index as f64) / SAMPLE_RATE as f64;
+                (amplitude * phase.sin())
+                    .round()
+                    .clamp(-32768.0, 32767.0) as i16
+            })
+            .collect();
+
+        let datagram = build_frame(1, 0, &pcm);
+        let Ok((header, payload)) = AudioFrameHeader::decode(&datagram) else {
+            return LoopbackReport {
+                ok: false,
+                expected_dbfs: EXPECTED_DBFS,
+                measured_dbfs: LEVEL_FLOOR_DB,
+                tolerance_db: TOLERANCE_DB,
+                detail: "header inválido".to_owned(),
+            };
+        };
+
+        let mut session = SessionDecoder::default();
+        let mut scratch = [0_i16; FRAME_SAMPLES];
+        let Some(samples) = amostras_do_frame(
+            header.codec,
+            payload,
+            false,
+            Some(self.remote_gain.as_ref()),
+            &mut session,
+            &mut scratch,
+        ) else {
+            return LoopbackReport {
+                ok: false,
+                expected_dbfs: EXPECTED_DBFS,
+                measured_dbfs: LEVEL_FLOOR_DB,
+                tolerance_db: TOLERANCE_DB,
+                detail: "falha ao decodificar o payload".to_owned(),
+            };
+        };
+
+        let meter = LevelMeter::new();
+        meter.observe(&samples);
+        let measured = meter.peek().peak_dbfs;
+
+        // O ganho remoto aplicado no caminho muda o nível esperado.
+        let gain = f64::from(self.remote_gain.volume()) / f64::from(VOLUME_UNITY);
+        let expected = if self.remote_gain.muted() || gain <= 0.0 {
+            LEVEL_FLOOR_DB
+        } else {
+            EXPECTED_DBFS + 20.0 * gain.log10()
+        };
+
+        let ok = (measured - expected).abs() <= TOLERANCE_DB;
+
+        LoopbackReport {
+            ok,
+            expected_dbfs: expected,
+            measured_dbfs: measured,
+            tolerance_db: TOLERANCE_DB,
+            detail: if ok {
+                String::new()
+            } else {
+                format!("esperado {expected:.2} dBFS, medido {measured:.2} dBFS")
+            },
+        }
+    }
+
     /// Encerra o pipeline aguardando a liberação do socket UDP.
     ///
     /// `abort()` cancela a task, mas o future (e o socket que ela detém) só é
@@ -537,6 +651,7 @@ pub async fn receive_frames(
     allowed: Arc<AllowedSources>,
     latency: Option<Arc<LatencyTracker>>,
     codecs: Arc<SessionCodecs>,
+    level: Arc<LevelMeter>,
 ) {
     let mut datagram =
         vec![0_u8; HEADER_LEN + usize::from(crate::protocol::audio::MAX_PAYLOAD_LEN)];
@@ -646,6 +761,9 @@ pub async fn receive_frames(
         if let Ok(mut guard) = buffer.lock() {
             guard.push_with_ts(header.seq, header.capture_ts, samples);
         }
+
+        // Nível medido depois do ganho remoto: é o que sai no cabo virtual.
+        level.observe(&samples);
     }
 }
 
