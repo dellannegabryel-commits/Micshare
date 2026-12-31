@@ -15,7 +15,8 @@ use tauri::Emitter;
 pub fn run() {
     tauri::Builder::default()
         .manage(AppState::new())
-        .plugin(tauri_plugin_tray::init())
+        // A bandeja é feature do próprio Tauri 2 (feature `tray-icon`),
+        // não plugin separado: o módulo `tray` monta o ícone no setup.
         .invoke_handler(tauri::generate_handler![
             commands::get_server_config,
             commands::save_server_config,

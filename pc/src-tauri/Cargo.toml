@@ -13,10 +13,9 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-tauri = { version = "2.12", features = [] }
-# Bandeja do console: o servidor precisa continuar acessível (e parável)
-# mesmo com a janela fechada.
-tauri-plugin-tray = "2"
+# A bandeja é feature do próprio Tauri 2 (feature `tray-icon`), não plugin
+# separado: `tauri::tray::TrayIconBuilder` e o módulo `tray` do crate.
+tauri = { version = "2.12", features = ["tray-icon"] }
 tokio = { version = "1.54", features = ["macros", "rt-multi-thread", "net", "sync", "time"] }
 cpal = "0.18"
 tokio-tungstenite = "0.30"

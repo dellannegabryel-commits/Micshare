@@ -9,7 +9,7 @@
 
 use tauri::menu::{MenuBuilder, MenuItemBuilder};
 use tauri::{AppHandle, Emitter, Manager};
-use tauri_plugin_tray::TrayIconBuilder;
+use tauri::tray::TrayIconBuilder;
 
 /// Cria o ícone de bandeja com o menu do console.
 ///
