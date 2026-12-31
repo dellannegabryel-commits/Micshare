@@ -45,6 +45,9 @@ yarn-error.log*
 *.swp
 *.swo
 
+# Claude Code: worktrees locais (artefato da ferramenta, nao do projeto)
+.claude/worktrees/
+
 # Debug symbols
 *.pdb
 *.dSYM
