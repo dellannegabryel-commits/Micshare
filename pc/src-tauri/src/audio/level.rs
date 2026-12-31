@@ -105,7 +105,8 @@ impl LevelMeter {
 
         self.peak.fetch_max(peak, Ordering::Relaxed);
         self.sum_squares.fetch_add(sum, Ordering::Relaxed);
-        self.count.fetch_add(samples.len() as u64, Ordering::Relaxed);
+        self.count
+            .fetch_add(samples.len() as u64, Ordering::Relaxed);
         if peak >= 32767 {
             self.clipped.store(true, Ordering::Relaxed);
         }

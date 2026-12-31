@@ -534,9 +534,7 @@ impl AudioPipeline {
             .map(|index| {
                 let phase =
                     2.0 * std::f64::consts::PI * 1_000.0 * (index as f64) / SAMPLE_RATE as f64;
-                (amplitude * phase.sin())
-                    .round()
-                    .clamp(-32768.0, 32767.0) as i16
+                (amplitude * phase.sin()).round().clamp(-32768.0, 32767.0) as i16
             })
             .collect();
 

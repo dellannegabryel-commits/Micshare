@@ -53,8 +53,12 @@ pub fn build(app: &AppHandle) -> bool {
 
 /// Monta o menu da bandeja.
 fn build_menu<R: tauri::Runtime>(app: &AppHandle<R>) -> tauri::Result<tauri::menu::Menu<R>> {
-    let abrir = MenuItemBuilder::new("Abrir console").id("abrir").build(app)?;
-    let parar = MenuItemBuilder::new("Parar servidor").id("parar").build(app)?;
+    let abrir = MenuItemBuilder::new("Abrir console")
+        .id("abrir")
+        .build(app)?;
+    let parar = MenuItemBuilder::new("Parar servidor")
+        .id("parar")
+        .build(app)?;
     let sair = MenuItemBuilder::new("Sair").id("sair").build(app)?;
 
     MenuBuilder::new(app)
