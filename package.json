@@ -1,6 +1,6 @@
 {
   "name": "micshare",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "private": true,
   "license": "MIT",
   "description": "Microfone P2P em rede local — celular como microfone de entrada do PC",
