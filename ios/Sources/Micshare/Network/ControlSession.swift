@@ -7,12 +7,19 @@ import Network
 final class ControlSession: @unchecked Sendable {
     private var connection: NWConnection?
     private let queue = DispatchQueue(label: "com.micshare.control", qos: .utility)
+    private let onOpen: @Sendable () -> Void
     private let onMessage: @Sendable (ControlMessage) -> Void
-    private let onClose: @Sendable () -> Void
+    private let onClose: @Sendable (String) -> Void
     private var closed = false
 
-    init(onMessage: @escaping @Sendable (ControlMessage) -> Void,
-         onClose: @escaping @Sendable () -> Void) {
+    /// - Parameters:
+    ///   - onOpen: disparado quando a conexão está pronta (o handshake WS
+    ///     terminou) — é o que o cabeçalho mostra como "controle no ar".
+    ///   - onClose: disparado quando o controle cai, com o motivo.
+    init(onOpen: @escaping @Sendable () -> Void,
+         onMessage: @escaping @Sendable (ControlMessage) -> Void,
+         onClose: @escaping @Sendable (String) -> Void) {
+        self.onOpen = onOpen
         self.onMessage = onMessage
         self.onClose = onClose
     }
@@ -31,16 +38,17 @@ final class ControlSession: @unchecked Sendable {
         connection.stateUpdateHandler = { [weak self] state in
             switch state {
             case .ready:
+                self?.onOpen()
                 self?.receive()
             case let .failed(error):
                 print("[control] falha: \(error)")
-                self?.close()
+                self?.close(motivo: "falha no controle: \(error.localizedDescription)")
             default:
                 break
             }
         }
         connection.viabilityUpdateHandler = { [weak self] viable in
-            if !viable { self?.close() }
+            if !viable { self?.close(motivo: "o controle perdeu a viabilidade") }
         }
         self.connection = connection
         connection.start(queue: queue)
@@ -62,19 +70,19 @@ final class ControlSession: @unchecked Sendable {
                 self.onMessage(message)
             }
             if isComplete || error != nil {
-                self.close()
+                self.close(motivo: "o PC encerrou a conexão de controle")
                 return
             }
             self.receive()
         }
     }
 
-    func close() {
+    func close(motivo: String = "a sessão de controle foi encerrada") {
         guard !closed else { return }
         closed = true
         connection?.cancel()
         connection = nil
-        onClose()
+        onClose(motivo)
     }
 
     deinit { connection?.cancel() }

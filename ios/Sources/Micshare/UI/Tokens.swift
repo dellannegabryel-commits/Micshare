@@ -46,6 +46,13 @@ enum MsRadius {
     static let pill: CGFloat = 999
 }
 
+/// Escala do medidor de nível (espelha a medição do pacote de áudio).
+enum MsMeter {
+    static let floorDb: Float = -60
+    static let ceilingDb: Float = 0
+    static let marksDb: [Float] = [-18, -12, -6, -3, 0]
+}
+
 /// Tipografia: sans na UI, monoespaçada nos números.
 enum MsType {
     static let sans = Font.system(size: 13)

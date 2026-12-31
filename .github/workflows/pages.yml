@@ -1,0 +1,72 @@
+name: Pages
+
+# Workflow novo e separado: publica a pagina estatica de ficha tecnica.
+# O CI (ci.yml) e a release (release.yml) nao sao tocados — este arquivo so
+# cuida do deploy da pagina.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  # Sem cancelar: um deploy em andamento deve terminar antes do proximo.
+  cancel-in-progress: false
+
+env:
+  NODE_VERSION: '24'
+
+jobs:
+  build:
+    name: Build da pagina
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm'
+          # O lockfile da pagina e o do diretorio web/ — o cache do npm usa
+          # esse caminho para nao colidir com o lockfile da raiz.
+          cache-dependency-path: web/package-lock.json
+
+      # `npm ci` instala exatamente o que esta no lockfile (nada mais).
+      - run: npm --prefix web ci
+
+      # `tsc` (modo estrito) roda antes do bundle: erro de tipo quebra o
+      # build em vez de vazar para a pagina publicada.
+      - run: npm --prefix web run build
+
+      # Le a configuracao do site (base path / build type) e a publica no
+      # ambiente do job.
+      - uses: actions/configure-pages@v5
+
+      # `web/dist` e a saida do Vite (base: './', para o subpath /Micshare/).
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: web/dist
+
+  deploy:
+    name: Deploy
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # `pages: write` autoriza o upload do artefato de deploy;
+    # `id-token: write` permite obter o token OIDC que o GitHub Pages exige
+    # para aceitar a publicacao (sem isso o deploy-pages e recusado).
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

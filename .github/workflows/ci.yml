@@ -102,6 +102,10 @@ jobs:
       # Check da redaction do relatório de diagnóstico (o relatório vai para
       # canal público; a redaction é a proteção da máquina do usuário).
       - run: npm --prefix pc run test
+      # A página de GitHub Pages também é TypeScript: typecheck + bundle aqui
+      # para o erro aparecer no PR, e não depois do merge.
+      - run: npm --prefix web ci
+      - run: npm --prefix web run build
 
   android:
     name: Android (unit tests)

@@ -53,6 +53,13 @@ object MsRadius {
     val pill = 999.dp
 }
 
+/** Escala do medidor de nível (espelha a medição do pacote de áudio). */
+object MsMeter {
+    const val FLOOR_DB: Float = -60f
+    const val CEILING_DB: Float = 0f
+    val MARKS_DB: List<Float> = listOf(-18f, -12f, -6f, -3f, 0f)
+}
+
 /** Tipografia: sans na UI, monoespaçada nos números. */
 object MsType {
     val sans = FontFamily.Default

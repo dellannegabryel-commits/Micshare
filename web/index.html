@@ -1,0 +1,589 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Micshare — Ficha técnica &amp; demonstração</title>
+    <meta
+      name="description"
+      content="Micshare transforma o celular em microfone do PC pela rede local: UDP unicast, sem nuvem e sem relay. Ficha técnica do protocolo de 16 bytes, simulador de jitter e latência, diagrama do sinal e o estado real do projeto."
+    />
+    <meta name="color-scheme" content="dark" />
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%230E100F'/%3E%3Ccircle cx='16' cy='16' r='6' fill='%23E07A38'/%3E%3C/svg%3E"
+    />
+  </head>
+  <body>
+    <a class="skip-link" href="#conteudo">Pular para o conteúdo</a>
+
+    <header class="topbar">
+      <div class="topbar__inner">
+        <p class="wordmark"><span class="wordmark__dot" aria-hidden="true"></span>Micshare</p>
+        <nav class="topbar__nav" aria-label="Seções da página">
+          <a href="#simulador">Simulador</a>
+          <a href="#protocolo">Protocolo</a>
+          <a href="#diagrama">Diagrama</a>
+          <a href="#comparativo">Comparativo</a>
+          <a href="#estado-real">Estado real</a>
+        </nav>
+        <a
+          class="topbar__repo ms-data"
+          href="https://github.com/dellannegabryel-commits/Micshare"
+          rel="noopener"
+          >dellannegabryel-commits/Micshare</a
+        >
+      </div>
+    </header>
+
+    <main id="conteudo">
+      <!-- ───────────────────────────────────────────── 01 · hero -->
+      <section class="hero" aria-labelledby="hero-title">
+        <div class="hero__lead">
+          <p class="eyebrow ms-data">Micshare v0.6.0 — ficha técnica &amp; demonstração</p>
+          <h1 class="hero__title" id="hero-title">
+            O celular vira microfone do PC<br class="br-wide" />pela sua própria rede.
+          </h1>
+          <p class="hero__lede">
+            O áudio do celular chega ao PC por UDP unicast na sua LAN — sem nuvem, sem relay, sem
+            conta. O PC escreve num cabo virtual de áudio e o Discord, o OBS ou o jogo enxergam um
+            microfone comum. O resto é cabeamento virtual.
+          </p>
+
+          <div class="downloads" aria-label="Downloads por plataforma">
+            <a
+              class="dl"
+              href="https://github.com/dellannegabryel-commits/Micshare/releases/latest"
+              rel="noopener"
+            >
+              <span class="dl__os">Windows</span>
+              <span class="dl__what">.msi ou .exe</span>
+              <span class="dl__note"
+                >Servidor do PC (Rust + Tauri 2). Exige o VB-Cable instalado para aparecer como
+                microfone.</span
+              >
+            </a>
+            <a
+              class="dl"
+              href="https://github.com/dellannegabryel-commits/Micshare/releases/latest"
+              rel="noopener"
+            >
+              <span class="dl__os">Android</span>
+              <span class="dl__what">.apk</span>
+              <span class="dl__note"
+                >Cliente de captura. minSdk 23 (Android 6.0+). Serviço de foreground com notificação
+                persistente.</span
+              >
+            </a>
+            <a
+              class="dl"
+              href="https://github.com/dellannegabryel-commits/Micshare/tree/main/ios"
+              rel="noopener"
+            >
+              <span class="dl__os">iOS</span>
+              <span class="dl__what">instruções de build</span>
+              <span class="dl__note"
+                >Não há IPA assinado distribuído: o README do iOS explica o build por xtool e o
+                pareamento com o time Apple.</span
+              >
+            </a>
+          </div>
+
+          <dl class="ports" aria-label="Portas do protocolo">
+            <div class="ports__row">
+              <dt class="ms-data">:41234</dt>
+              <dd>
+                <strong>Descoberta</strong> — UDP broadcast. O PC anuncia um beacon de 1 Hz; o
+                celular escuta e monta a lista de servidores.
+              </dd>
+            </div>
+            <div class="ports__row">
+              <dt class="ms-data">:41235</dt>
+              <dd>
+                <strong>Áudio</strong> — UDP unicast. Um datagrama por frame de 10 ms, direto do
+                celular para o PC.
+              </dd>
+            </div>
+            <div class="ports__row">
+              <dt class="ms-data">:41236</dt>
+              <dd>
+                <strong>Controle</strong> — WebSocket JSON. Volume, mute, troca de codec e
+                estatísticas.
+              </dd>
+            </div>
+          </dl>
+        </div>
+
+        <aside class="bench" aria-label="Painel de bancada">
+          <p class="bench__head">Painel de bancada</p>
+          <div class="bench__body">
+            <svg
+              class="meter"
+              viewBox="0 0 140 246"
+              role="img"
+              aria-label="Medidor de nível em dBFS. O bipe de teste de 1 kHz fica em menos 6 dBFS, abaixo do clip."
+            >
+              <g class="meter__scale">
+                <text class="meter__unit" x="0" y="12">dBFS</text>
+                <text x="58" y="23">0</text>
+                <text x="58" y="43">−6</text>
+                <text x="58" y="63">−12</text>
+                <text x="58" y="83">−18</text>
+                <text x="58" y="123">−30</text>
+                <text x="58" y="223">−60</text>
+              </g>
+              <g class="meter__ticks">
+                <line x1="50" y1="20" x2="56" y2="20" />
+                <line x1="50" y1="40" x2="56" y2="40" />
+                <line x1="50" y1="60" x2="56" y2="60" />
+                <line x1="50" y1="80" x2="56" y2="80" />
+                <line x1="50" y1="120" x2="56" y2="120" />
+                <line x1="50" y1="220" x2="56" y2="220" />
+              </g>
+              <g class="meter__bar">
+                <rect class="seg seg--sage" x="30" y="200" width="20" height="18" />
+                <rect class="seg seg--sage" x="30" y="180" width="20" height="18" />
+                <rect class="seg seg--sage" x="30" y="160" width="20" height="18" />
+                <rect class="seg seg--sage" x="30" y="140" width="20" height="18" />
+                <rect class="seg seg--sage" x="30" y="120" width="20" height="18" />
+                <rect class="seg seg--sage" x="30" y="100" width="20" height="18" />
+                <rect class="seg seg--sage" x="30" y="80" width="20" height="18" />
+                <rect class="seg seg--copper" x="30" y="60" width="20" height="18" />
+                <rect class="seg seg--copper" x="30" y="40" width="20" height="18" />
+                <rect class="seg seg--clip" x="30" y="20" width="20" height="18" />
+              </g>
+              <g class="meter__peak">
+                <line x1="22" y1="40" x2="56" y2="40" />
+                <text x="0" y="36">−6,0</text>
+              </g>
+            </svg>
+
+            <dl class="bench__specs">
+              <div>
+                <dt class="ms-data">48 000 Hz</dt>
+                <dd>taxa do pipeline, dos dois lados</dd>
+              </div>
+              <div>
+                <dt class="ms-data">480</dt>
+                <dd>amostras por frame (mono)</dd>
+              </div>
+              <div>
+                <dt class="ms-data">10 ms</dt>
+                <dd>duração de cada frame</dd>
+              </div>
+              <div>
+                <dt class="ms-data">960 B</dt>
+                <dd>payload PCM s16le</dd>
+              </div>
+              <div>
+                <dt class="ms-data">976 B</dt>
+                <dd>datagrama UDP completo</dd>
+              </div>
+              <div>
+                <dt class="ms-data">784,0 kbit/s</dt>
+                <dd>banda no ar com PCM (medida)</dd>
+              </div>
+              <div>
+                <dt class="ms-data">38,6 kbit/s</dt>
+                <dd>banda no ar com Opus (medida)</dd>
+              </div>
+              <div>
+                <dt class="ms-data">seq++</dt>
+                <dd>a cada frame, sem retransmissão</dd>
+              </div>
+            </dl>
+          </div>
+          <p class="bench__note">
+            O nível de referência é o bipe de teste de 1 kHz a −6 dBFS. O cabo virtual entrega 48 kHz
+            nos dois lados: se o Windows estiver em 44,1 kHz, o VB-Cable reamostra e acrescenta
+            latência.
+          </p>
+        </aside>
+      </section>
+
+      <!-- ───────────────────────────────────────────── 02 · simulador -->
+      <section class="section" id="simulador" aria-labelledby="simulador-title">
+        <div class="section-head">
+          <p class="section-head__index ms-data">02</p>
+          <div class="section-head__text">
+            <h2 class="section-head__title" id="simulador-title">Simulador de jitter e latência</h2>
+            <p class="section-head__sub">
+              O algoritmo real do jitter buffer do PC rodando contra uma rede simulada.
+              <strong>Isto é modelo, não medição</strong> — os números reproduzem o código em
+              <span class="ms-data">pc/src-tauri/src/audio/jitter.rs</span>, não uma rede real.
+            </p>
+          </div>
+        </div>
+
+        <div class="sim">
+          <div class="sim__controls">
+            <div class="ctrl">
+              <label class="ctrl__label" for="sim-jitter">
+                Jitter de rede
+                <span class="ctrl__hint">atraso uniforme por frame</span>
+              </label>
+              <div class="ctrl__row">
+                <input class="ctrl__range" type="range" id="sim-jitter" min="0" max="100" step="1" />
+                <output class="ctrl__out ms-data" id="sim-jitter-out" for="sim-jitter"></output>
+              </div>
+            </div>
+
+            <div class="ctrl">
+              <label class="ctrl__label" for="sim-loss">
+                Perda
+                <span class="ctrl__hint">datagramas descartados no caminho</span>
+              </label>
+              <div class="ctrl__row">
+                <input class="ctrl__range" type="range" id="sim-loss" min="0" max="30" step="0.1" />
+                <output class="ctrl__out ms-data" id="sim-loss-out" for="sim-loss"></output>
+              </div>
+            </div>
+
+            <div class="ctrl">
+              <label class="ctrl__label" for="sim-fps">
+                Taxa de captura
+                <span class="ctrl__hint">frames por segundo do celular</span>
+              </label>
+              <div class="ctrl__row">
+                <input class="ctrl__range" type="range" id="sim-fps" min="40" max="120" step="1" />
+                <output class="ctrl__out ms-data" id="sim-fps-out" for="sim-fps"></output>
+              </div>
+            </div>
+
+            <div class="presets">
+              <p class="presets__label">Presets</p>
+              <div class="presets__row" id="sim-presets"></div>
+              <p class="presets__note" id="sim-preset-note"></p>
+            </div>
+          </div>
+
+          <div class="sim__readouts">
+            <p class="sim__status" id="sim-status" data-level="ok" role="status"></p>
+
+            <div class="tiles">
+              <div class="tile">
+                <p class="tile__label">Alvo do buffer</p>
+                <p class="tile__body" id="out-target"></p>
+                <p class="tile__hint">frames · clamp 2–8</p>
+              </div>
+              <div class="tile">
+                <p class="tile__label">Alvo em tempo</p>
+                <p class="tile__body" id="out-target-ms"></p>
+                <p class="tile__hint">profundidade alvo</p>
+              </div>
+              <div class="tile">
+                <p class="tile__label">p95 dos deltas</p>
+                <p class="tile__body" id="out-p95"></p>
+                <p class="tile__hint">ms · janela de 100 frames</p>
+              </div>
+              <div class="tile">
+                <p class="tile__label">Latência do buffer</p>
+                <p class="tile__body" id="out-latency"></p>
+                <p class="tile__hint" id="latency-hint">ms · profundidade média</p>
+              </div>
+              <div class="tile">
+                <p class="tile__label">PLC</p>
+                <p class="tile__body" id="out-plc"></p>
+                <p class="tile__hint">frames preenchidos</p>
+              </div>
+              <div class="tile">
+                <p class="tile__label">PLC no tempo</p>
+                <p class="tile__body" id="out-plc-pct"></p>
+                <p class="tile__hint">% da reprodução</p>
+              </div>
+              <div class="tile">
+                <p class="tile__label">Underruns</p>
+                <p class="tile__body" id="out-underrun"></p>
+                <p class="tile__hint">buffer seco</p>
+              </div>
+              <div class="tile">
+                <p class="tile__label">Fast-forwards</p>
+                <p class="tile__body" id="out-ff"></p>
+                <p class="tile__hint">frames descartados</p>
+              </div>
+              <div class="tile">
+                <p class="tile__label">Lacunas</p>
+                <p class="tile__body" id="out-gaps"></p>
+                <p class="tile__hint">furos na sequência</p>
+              </div>
+              <div class="tile">
+                <p class="tile__label">Reancoragens</p>
+                <p class="tile__body" id="out-resync"></p>
+                <p class="tile__hint">sequência reiniciada</p>
+              </div>
+              <div class="tile">
+                <p class="tile__label">Frames recebidos</p>
+                <p class="tile__body" id="out-received"></p>
+                <p class="tile__hint">20 s simulados</p>
+              </div>
+              <div class="tile">
+                <p class="tile__label">Frames perdidos</p>
+                <p class="tile__body" id="out-lost"></p>
+                <p class="tile__hint">na rede</p>
+              </div>
+            </div>
+
+            <div class="tl-block">
+              <p class="tl-block__label">Destino dos últimos 120 frames</p>
+              <div class="tl" id="sim-timeline"></div>
+              <ul class="tl__legend">
+                <li><span class="tl__key tl__key--played" aria-hidden="true"></span>tocado</li>
+                <li><span class="tl__key tl__key--plc" aria-hidden="true"></span>PLC (silêncio)</li>
+                <li><span class="tl__key tl__key--lost" aria-hidden="true"></span>perdido</li>
+                <li><span class="tl__key tl__key--ff" aria-hidden="true"></span>fast-forward</li>
+              </ul>
+            </div>
+
+            <div class="sim__note" id="sim-note"></div>
+
+            <p class="sim__foot">
+              A taxa de captura abaixo de 100 fps reduz a produção de amostras do celular: o p95 dos
+              deltas passa a refletir isso, e não apenas a rede. A simulação é determinística — o
+              mesmo preset devolve sempre o mesmo resultado.
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <!-- ───────────────────────────────────────────── 03 · protocolo -->
+      <section class="section" id="protocolo" aria-labelledby="protocolo-title">
+        <div class="section-head">
+          <p class="section-head__index ms-data">03</p>
+          <div class="section-head__text">
+            <h2 class="section-head__title" id="protocolo-title">O header de 16 bytes</h2>
+            <p class="section-head__sub">
+              Todo frame de áudio viaja com um header fixo de 16 bytes, Big-Endian. Clique em um byte
+              para ver o campo, o tamanho e a regra de validação.
+            </p>
+          </div>
+        </div>
+
+        <div class="proto">
+          <div class="proto__bytes-wrap">
+            <p class="proto__caption">Offset</p>
+            <div class="proto__bytes" id="hdr-bytes"></div>
+            <div class="proto__fields" id="hdr-fields" aria-hidden="true"></div>
+          </div>
+          <div class="proto__detail" id="hdr-detail"></div>
+        </div>
+
+        <div class="proto__grid">
+          <div class="panel">
+            <h3 class="panel__title">Datagrama de exemplo</h3>
+            <p class="panel__sub">
+              <span class="ms-data">seq = 42</span> ·
+              <span class="ms-data">capture_ts = 1 700 000 000</span> ·
+              <span class="ms-data">payload_len = 960</span> ·
+              <span class="ms-data">channels = 1</span> ·
+              <span class="ms-data">codec = 0</span> ·
+              <span class="ms-data">flags = 0</span>
+            </p>
+            <pre class="dump ms-data" id="hdr-dump"></pre>
+            <p class="panel__foot">
+              16 bytes de header + 960 bytes de payload = 976 bytes por datagrama. Em Opus o payload
+              é um pacote de 10 ms (~30 B) e o datagrama inteiro cai para ~46 B.
+            </p>
+          </div>
+
+          <div class="panel">
+            <h3 class="panel__title">Payload PCM de 10 ms</h3>
+            <p class="panel__sub">
+              480 amostras × 2 B = 960 B de PCM s16le a 48 kHz mono — a mesma senoide de 1 kHz a
+              −6 dBFS que o bipe de teste do app produz.
+            </p>
+            <div class="wave" id="hdr-wave"></div>
+            <p class="panel__foot">
+              São 10 ms de áudio num único datagrama UDP. O receptor valida
+              <span class="ms-data">len === 16 + payload_len</span> antes de qualquer decode: header
+              inválido é descartado, nunca vira áudio corrompido.
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <!-- ───────────────────────────────────────────── 04 · diagrama -->
+      <section class="section" id="diagrama" aria-labelledby="diagrama-title">
+        <div class="section-head">
+          <p class="section-head__index ms-data">04</p>
+          <div class="section-head__text">
+            <h2 class="section-head__title" id="diagrama-title">O caminho do sinal</h2>
+            <p class="section-head__sub">
+              Quatro etapas, do microfone do celular até o microfone que o Discord enxerga. Clique
+              numa etapa para o detalhe.
+            </p>
+          </div>
+        </div>
+
+        <div class="diagram">
+          <div class="diagram__scroll">
+            <svg
+              id="signal-diagram"
+              class="diagram__svg"
+              viewBox="0 0 1160 230"
+              role="group"
+              aria-label="Diagrama do caminho do sinal em quatro etapas: captura no celular, transporte por UDP na porta 41235, jitter buffer no PC e saída pelo cabo virtual."
+            >
+              <defs>
+                <marker
+                  id="ms-arrow"
+                  viewBox="0 0 10 10"
+                  refX="9"
+                  refY="5"
+                  markerWidth="6"
+                  markerHeight="6"
+                  orient="auto"
+                >
+                  <path class="flow__arrowhead" d="M 0 0 L 10 5 L 0 10 z" />
+                </marker>
+              </defs>
+
+              <g class="flow">
+                <line class="flow__arrow" x1="235" y1="118" x2="330" y2="118" marker-end="url(#ms-arrow)" />
+                <text class="flow__value ms-data" x="282" y="102" text-anchor="middle">10 ms · 960 B</text>
+                <text class="flow__caption" x="282" y="146" text-anchor="middle">frame + payload</text>
+
+                <line class="flow__arrow" x1="530" y1="118" x2="625" y2="118" marker-end="url(#ms-arrow)" />
+                <text class="flow__value ms-data" x="577" y="102" text-anchor="middle">seq++ · 976 B</text>
+                <text class="flow__caption" x="577" y="146" text-anchor="middle">datagrama UDP</text>
+
+                <line class="flow__arrow" x1="825" y1="118" x2="920" y2="118" marker-end="url(#ms-arrow)" />
+                <text class="flow__value ms-data" x="872" y="102" text-anchor="middle">p95 → alvo</text>
+                <text class="flow__caption" x="872" y="146" text-anchor="middle">48 kHz mono</text>
+              </g>
+
+              <g data-stage="mic">
+                <rect class="stage__box" x="40" y="58" width="195" height="120" rx="6" />
+                <text class="stage__index ms-data" x="58" y="84">01</text>
+                <text class="stage__title" x="58" y="112">Captura</text>
+                <text class="stage__where ms-data" x="58" y="136">Celular</text>
+                <text class="stage__note" x="58" y="158">AudioRecord / AVAudioEngine</text>
+              </g>
+
+              <g data-stage="udp">
+                <rect class="stage__box" x="335" y="58" width="195" height="120" rx="6" />
+                <text class="stage__index ms-data" x="353" y="84">02</text>
+                <text class="stage__title" x="353" y="112">Transporte</text>
+                <text class="stage__where ms-data" x="353" y="136">UDP unicast :41235</text>
+                <text class="stage__note" x="353" y="158">16 B header + payload</text>
+              </g>
+
+              <g data-stage="jitter">
+                <rect class="stage__box" x="630" y="58" width="195" height="120" rx="6" />
+                <text class="stage__index ms-data" x="648" y="84">03</text>
+                <text class="stage__title" x="648" y="112">Jitter buffer</text>
+                <text class="stage__where ms-data" x="648" y="136">PC (Rust)</text>
+                <text class="stage__note" x="648" y="158">BTreeMap por seq</text>
+              </g>
+
+              <g data-stage="cable">
+                <rect class="stage__box" x="925" y="58" width="195" height="120" rx="6" />
+                <text class="stage__index ms-data" x="943" y="84">04</text>
+                <text class="stage__title" x="943" y="112">Saída</text>
+                <text class="stage__where ms-data" x="943" y="136">VB-Cable / PipeWire</text>
+                <text class="stage__note" x="943" y="158">cpal → dispositivo de saída</text>
+              </g>
+            </svg>
+          </div>
+          <div class="diagram__panel" id="diagram-panel"></div>
+        </div>
+      </section>
+
+      <!-- ───────────────────────────────────────────── 05 · comparativo -->
+      <section class="section" id="comparativo" aria-labelledby="comparativo-title">
+        <div class="section-head">
+          <p class="section-head__index ms-data">05</p>
+          <div class="section-head__text">
+            <h2 class="section-head__title" id="comparativo-title">LAN, nuvem e Bluetooth</h2>
+            <p class="section-head__sub">
+              Comparação de ordem de grandeza, medida em casa do autor.
+              <strong>É estimativa, não benchmark</strong>: não é o mesmo aparelho, nem o mesmo
+              ambiente, nem o mesmo dia. Serve para situar as ordens de grandeza, não para vender
+              milissegundo.
+            </p>
+          </div>
+        </div>
+
+        <div class="cmp-wrap">
+          <table class="cmp">
+            <caption class="cmp__caption">
+              Ordem de grandeza observada em uso doméstico (Windows 11 + VB-Cable, celular Android,
+              AP doméstico). O número do Micshare vem do orçamento de latência do projeto
+              (65–130 ms ponta a ponta).
+            </caption>
+            <thead>
+              <tr>
+                <th scope="col">Critério</th>
+                <th scope="col" class="cmp__hl">LAN — Micshare</th>
+                <th scope="col">Nuvem (serviço de áudio)</th>
+                <th scope="col">Bluetooth</th>
+              </tr>
+            </thead>
+            <tbody id="cmp-body"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- ───────────────────────────────────────────── 06 · estado real -->
+      <section class="section" id="estado-real" aria-labelledby="estado-real-title">
+        <div class="section-head">
+          <p class="section-head__index ms-data">06</p>
+          <div class="section-head__text">
+            <h2 class="section-head__title" id="estado-real-title">Estado real</h2>
+            <p class="section-head__sub">
+              O que funciona hoje, o que não foi verificado e o que trava a conexão na maioria dos
+              casos.
+            </p>
+          </div>
+        </div>
+
+        <div class="real">
+          <div class="panel">
+            <h3 class="panel__title">Drivers de cabo virtual por plataforma</h3>
+            <p class="panel__sub">
+              Nenhum sistema operacional deixa um app de usuário se registrar como microfone. O
+              caminho é o cabo virtual: o app escreve num dispositivo de <em>saída</em> e o sistema
+              expõe o par espelhado como microfone.
+            </p>
+            <div class="matrix-wrap">
+              <table class="matrix">
+                <thead>
+                  <tr>
+                    <th scope="col">Sistema</th>
+                    <th scope="col">Cabo</th>
+                    <th scope="col">O PC escreve em</th>
+                    <th scope="col">O sistema lê de</th>
+                  </tr>
+                </thead>
+                <tbody id="matrix-body"></tbody>
+              </table>
+            </div>
+            <p class="panel__foot" id="matrix-foot"></p>
+          </div>
+
+          <div class="panel">
+            <h3 class="panel__title">Firewall em 3 passos</h3>
+            <p class="panel__sub">
+              O sintoma mais comum de "o celular não encontra o PC" não é o Micshare: é o UDP
+              bloqueado.
+            </p>
+            <ol class="fw" id="fw-list"></ol>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="foot">
+      <p class="foot__line ms-data">
+        Micshare v0.6.0 · MIT · <a href="https://github.com/dellannegabryel-commits/Micshare">código-fonte</a> ·
+        <a href="https://github.com/dellannegabryel-commits/Micshare/releases/latest">releases</a>
+      </p>
+      <p class="foot__note">
+        Página estática: sem analytics, sem CDN, sem fonte externa, sem framework. O design system
+        vem de <span class="ms-data">packages/tokens</span> — uma única fonte para cores, espaço e
+        tipografia.
+      </p>
+    </footer>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

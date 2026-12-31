@@ -11,6 +11,8 @@
     "typecheck": "npm --prefix pc run typecheck",
     "install:pc": "npm --prefix pc install",
     "dev:pc": "npm --prefix pc run dev",
+    "dev:web": "npm --prefix web run dev",
+    "build:web": "npm --prefix web run build",
     "tokens:build": "node packages/tokens/build-tokens.mjs",
     "tokens:check": "node packages/tokens/build-tokens.mjs --check"
   },

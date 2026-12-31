@@ -52,6 +52,8 @@
   --ms-motion-fast: 120ms;
   --ms-motion-base: 200ms;
   --ms-motion-ease: cubic-bezier(0.2, 0, 0, 1);
+  --ms-meter-floor-db: -60;
+  --ms-meter-ceiling-db: 0;
 }
 
 /* Números que precisam alinhamento vertical: ms, jitter, sequência, portas. */

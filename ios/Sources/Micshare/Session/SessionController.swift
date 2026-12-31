@@ -1,4 +1,5 @@
 import AVFoundation
+import Combine
 import Foundation
 import MicshareWire
 
@@ -44,11 +45,22 @@ final class SessionController: ObservableObject {
     @Published private(set) var error: String?
     @Published private(set) var framesPerSecond = 0
     @Published private(set) var permissionNeeded = false
+    /// Canal de controle (WS `:41236`) — independente do áudio.
+    @Published private(set) var controlLink: LinkState = .idle
+    /// Canal de áudio (UDP `:41235`) — independente do controle.
+    @Published private(set) var audioLink: LinkState = .idle
+    /// Nível do áudio capturado (dBFS), medido no callback da captura.
+    @Published private(set) var level: AudioLevel = .silence
 
     let discovery = DiscoveryService()
+    /// Entrada de áudio: porta escolhida e efeitos do sistema.
+    let audioInput = AudioInput()
 
     private var control: ControlSession?
     private var capture: AudioCapture?
+    /// Geração do canal de controle: callbacks de uma sessão velha são
+    /// descartados (um `close` atrasado não pode derrubar a sessão nova).
+    private var controlGeneration = 0
 
     /// Porta UDP informada pelo `welcome` (usada na re-negociação a quente).
     private var audioPort = UInt16(MicshareProtocol.audioPort)
@@ -57,7 +69,10 @@ final class SessionController: ObservableObject {
     private var offsetMs: Double?
     private var lastPongMs: Double?
     private var frameCount = 0
+    private var totalFrames: UInt64 = 0
     private var fpsTimer: DispatchSourceTimer?
+    /// Última publicação do nível (o nível sai a 25 Hz, o áudio a 100 fps).
+    private var lastLevelAt = Date.distantPast
 
     init() {
         discovery.start()
@@ -69,6 +84,9 @@ final class SessionController: ObservableObject {
         }
     }
 
+    /// `true` quando o áudio está mesmo no ar (frames saindo).
+    var audioNoAr: Bool { audioLink.isUp && phase == .streaming }
+
     /// Escolhe o codec; `planFor` filtra pela prova do probe.
     func setCodec(_ codec: String) {
         codecChoice = CodecPlanner.planFor(requested: codec, proof: codecProof)
@@ -78,17 +96,47 @@ final class SessionController: ObservableObject {
 
     func connect(to server: DiscoveredServer) {
         guard phase == .idle else { return }
-        phase = .connecting
         self.server = server
         error = nil
         stats = Stats()
+        openControl(to: server)
+    }
 
+    /// Reabre o controle com o mesmo PC — o caminho de áudio é recriado no
+    /// `welcome` (o PC pode ter trocado de porta ou de codec).
+    func reconnect() {
+        guard let server else { return }
+        error = nil
+        openControl(to: server)
+    }
+
+    /// Abre a sessão de controle e manda o `hello`.
+    private func openControl(to server: DiscoveredServer) {
+        phase = .connecting
+        controlLink = .connecting
+        // A sessão velha é encerrada: a geração abaixo torna obsoletos os
+        // callbacks dela, então um `close` atrasado não derruba a sessão nova.
+        control?.close()
+        controlGeneration += 1
+        let geracao = controlGeneration
         let session = ControlSession(
-            onMessage: { [weak self] message in
-                Task { @MainActor in self?.handle(message) }
+            onOpen: { [weak self] in
+                Task { @MainActor in
+                    guard let self, self.controlGeneration == geracao else { return }
+                    self.controlLink = .up
+                }
             },
-            onClose: { [weak self] in
-                Task { @MainActor in self?.handleClose() }
+            onMessage: { [weak self] message in
+                Task { @MainActor in
+                    guard let self, self.controlGeneration == geracao else { return }
+                    self.handle(message)
+                }
+            },
+            onClose: { [weak self] motivo in
+                Task { @MainActor in
+                    guard let self, self.controlGeneration == geracao else { return }
+                    self.handleClose(motivo: motivo)
+                }
             }
         )
         control = session
@@ -104,13 +152,20 @@ final class SessionController: ObservableObject {
             self.error = "falha ao conectar em \(server.host): \(error.localizedDescription)"
             phase = .idle
             control = nil
+            controlLink = .down(error.localizedDescription)
         }
     }
 
     func disconnect() {
+        // O fechamento intencional não é queda de link: o `phase` cai antes
+        // para o `handleClose` (que chega assíncrono) não reportar queda.
+        phase = .idle
         control?.send(.bye)
         control?.close()
         control = nil
+        // Invalida callbacks ainda na fila: um `welcome` atrasado não pode
+        // ressuscitar a sessão que o usuário acabou de fechar.
+        controlGeneration += 1
         stopStreaming()
         pingTimer?.cancel()
         pingTimer = nil
@@ -121,6 +176,7 @@ final class SessionController: ObservableObject {
         codec = nil
         error = nil
         stats = Stats()
+        controlLink = .idle
     }
 
     private func handle(_ message: ControlMessage) {
@@ -131,6 +187,7 @@ final class SessionController: ObservableObject {
             self.muted = muted
             self.volume = volume
             phase = .connected
+            controlLink = .up
             discovery.stop()
             startPingLoop()
             // `welcome.codec` é vinculante: o celular codifica o que o PC
@@ -160,26 +217,32 @@ final class SessionController: ObservableObject {
             error = "\(code): \(message)"
 
         case .bye:
-            handleClose()
+            handleClose(motivo: "o PC encerrou a sessão")
 
         default:
             break
         }
     }
 
-    private func handleClose() {
+    /// O controle caiu. O áudio é outro link: ele continua no ar e a UI
+    /// mostra o que ainda funciona (mute local; ganho e métricas, não).
+    private func handleClose(motivo: String) {
         guard phase != .idle else { return }
-        stopStreaming()
+        controlLink = .down(motivo)
         pingTimer?.cancel()
         pingTimer = nil
         control = nil
+        // As métricas vinham pelo controle: sem ele, elas envelhecem. Zera
+        // para a UI não mostrar latência velha como se fosse de agora.
+        stats = Stats()
+        // Volta a procurar PCs: o beacon do PC continua chegando e é o caminho
+        // para reconectar o controle.
         discovery.start()
-        phase = .idle
-        error = "conexão encerrada pelo PC"
     }
 
     func toggleMute() {
         muted.toggle()
+        // O mute é local (flag no frame) — funciona mesmo sem controle.
         capture?.setMuted(muted)
         control?.send(.mute(muted))
     }
@@ -193,8 +256,13 @@ final class SessionController: ObservableObject {
     private func startStreaming(port: UInt16, codec: String) {
         guard let host = server?.host else { return }
         audioPort = port
-        let capture = AudioCapture { [weak self] _ in
-            Task { @MainActor in self?.frameCount += 1 }
+        // Re-handshake: o caminho de áudio é recriado (porta e codec podem ter
+        // mudado do outro lado).
+        if capture != nil { stopStreaming() }
+        let capture = AudioCapture { [weak self] frame in
+            // Nível medido aqui: o frame já é o PCM capturado (fora do render).
+            let medido = AudioLevel.measure(pcm: frame.pcm)
+            Task { @MainActor in self?.registrarFrame(medido) }
         }
         // O encoder caiu no meio da stream: o PC precisa parar de esperar Opus.
         capture.onCodecFallback = { [weak self] novo in
@@ -208,9 +276,17 @@ final class SessionController: ObservableObject {
         capture.setMuted(muted)
         do {
             if awaitMicrophonePermission() {
-                try capture.start(host: host, port: port, codec: codec)
+                try capture.start(
+                    host: host, port: port, codec: codec,
+                    mode: audioInput.sessionMode,
+                    onLink: { [weak self] noAr, motivo in
+                        Task { @MainActor in self?.setAudioLink(noAr: noAr, motivo: motivo) }
+                    }
+                )
                 self.codec = captureCodecInUse(capture, pedido: codec)
                 phase = .streaming
+                audioLink = .up
+                audioInput.markSessionActive(true)
                 startFpsLoop()
             } else {
                 permissionNeeded = true
@@ -235,6 +311,25 @@ final class SessionController: ObservableObject {
         fpsTimer?.cancel()
         fpsTimer = nil
         framesPerSecond = 0
+        audioLink = .idle
+        audioInput.markSessionActive(false)
+        level = .silence
+    }
+
+    /// Publica o nível medido a 25 Hz — mais que o olho precisa, e de menos
+    /// que o número de frames por segundo (100 fps).
+    private func registrarFrame(_ medido: (rms: Float, peak: Float)) {
+        frameCount += 1
+        totalFrames += 1
+        let agora = Date()
+        guard agora.timeIntervalSince(lastLevelAt) >= 0.04 else { return }
+        lastLevelAt = agora
+        level = AudioLevel(rmsDb: medido.rms, peakDb: medido.peak,
+                           frames: totalFrames, updatedAt: agora)
+    }
+
+    private func setAudioLink(noAr: Bool, motivo: String?) {
+        audioLink = noAr ? .up : .down(motivo ?? "o socket UDP de áudio falhou")
     }
 
     private func awaitMicrophonePermission() -> Bool {

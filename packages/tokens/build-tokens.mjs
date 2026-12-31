@@ -114,6 +114,8 @@ function buildCss() {
   lines.push(`  --ms-motion-fast: ${tokens.motion.fast};`);
   lines.push(`  --ms-motion-base: ${tokens.motion.base};`);
   lines.push(`  --ms-motion-ease: ${tokens.motion.ease};`);
+  lines.push(`  --ms-meter-floor-db: ${tokens.meter.dbFloor};`);
+  lines.push(`  --ms-meter-ceiling-db: ${tokens.meter.dbCeiling};`);
   lines.push('}');
   lines.push('');
   lines.push('/* Números que precisam alinhamento vertical: ms, jitter, sequência, portas. */');
@@ -165,11 +167,19 @@ function buildKotlin() {
   }
   lines.push('}');
   lines.push('');
+  lines.push('/** Escala do medidor de nível (espelha a medição do pacote de áudio). */');
+  lines.push('object MsMeter {');
+  lines.push(`    const val FLOOR_DB: Float = ${tokens.meter.dbFloor}f`);
+  lines.push(`    const val CEILING_DB: Float = ${tokens.meter.dbCeiling}f`);
+  lines.push(
+    `    val MARKS_DB: List<Float> = listOf(${tokens.meter.markDb.map((db) => `${db}f`).join(', ')})`,
+  );
+  lines.push('}');
+  lines.push('');
   lines.push('/** Tipografia: sans na UI, monoespaçada nos números. */');
   lines.push('object MsType {');
   lines.push('    val sans = FontFamily.Default');
-  lines.push('    val mono = FontFamily.Monospace');
-  const styles = [
+  lines.push('    val mono = FontFamily.Monospace');  const styles = [
     ['micro', 'label', 'regular', '0.08em'],
     ['label', 'label', 'medium', '0.08em'],
     ['small', 'small', 'regular', '0.04em'],
@@ -223,6 +233,13 @@ function buildSwift() {
   for (const [key, value] of Object.entries(tokens.radius)) {
     lines.push(`    static let ${key}: CGFloat = ${value}`);
   }
+  lines.push('}');
+  lines.push('');
+  lines.push('/// Escala do medidor de nível (espelha a medição do pacote de áudio).');
+  lines.push('enum MsMeter {');
+  lines.push(`    static let floorDb: Float = ${tokens.meter.dbFloor}`);
+  lines.push(`    static let ceilingDb: Float = ${tokens.meter.dbCeiling}`);
+  lines.push(`    static let marksDb: [Float] = [${tokens.meter.markDb.join(', ')}]`);
   lines.push('}');
   lines.push('');
   lines.push('/// Tipografia: sans na UI, monoespaçada nos números.');
