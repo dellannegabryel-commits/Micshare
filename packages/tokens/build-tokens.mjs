@@ -192,7 +192,9 @@ function buildKotlin() {
     const family = name === 'small' ? 'mono' : 'sans';
     // Compose: FontWeight.Regular / FontWeight.Medium / FontWeight.SemiBold
     // (semiBold, não semibold — o nome da propriedade é semiBold no Compose).
-    const weightName = weight === 'semibold' ? 'SemiBold' : weight.charAt(0).toUpperCase() + weight.slice(1);
+    // Compose: FontWeight.Normal (não Regular!), FontWeight.Medium,
+    // FontWeight.SemiBold, FontWeight.Bold, FontWeight.Light, ...
+    const weightName = weight === 'regular' ? 'Normal' : weight === 'semibold' ? 'SemiBold' : weight.charAt(0).toUpperCase() + weight.slice(1);
     lines.push(
       `    val ${name} = TextStyle(` +
         `fontFamily = ${family},` +
