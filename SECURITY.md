@@ -4,8 +4,8 @@
 
 | Versão | Suportada |
 |---|---|
-| `0.6.x` (última release) | ✅ |
-| `< 0.6.0` | ❌ |
+| `0.7.x` (última release) | ✅ |
+| `< 0.7.0` | ❌ |
 
 ## Como reportar uma vulnerabilidade
 
