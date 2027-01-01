@@ -1,0 +1,49 @@
+name: Feature request
+description: Proposta de melhoria ou novo comportamento
+title: "[feat] "
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Antes de propor, veja o *Estado real & limitações* no README: algumas
+        ideias (criptografia, pareamento com PIN, login na UI) já estão listadas
+        como fora do escopo atual ou fase futura.
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Qual problema isso resolve
+      description: Descreva a situação real de uso, não a solução.
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposta
+      description: O que deveria acontecer. Se tocar o protocolo (header de 16 bytes, portas 41234/41235/41236, frames de 10 ms), diga explicitamente.
+    validations:
+      required: true
+
+  - type: dropdown
+    id: platforms
+    attributes:
+      label: Plataformas afetadas
+      multiple: true
+      options:
+        - PC — Console de Mesa
+        - Android
+        - iOS
+        - Documentação / página
+        - CI / build
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternativas consideradas
+      description: Opcional — o que você descartou e por quê.
+    validations:
+      required: false
