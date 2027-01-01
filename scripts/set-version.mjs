@@ -39,6 +39,11 @@ const LOCK_WORKSPACE_VERSION = /("packages"\s*:\s*\{\s*\n\s*""\s*:\s*\{\s*\n\s*"
 // a versão antiga do workspace e o `npm ci` reclamava do lockfile fora de
 // sincronia com o manifesto.
 const LOCK_PC_WORKSPACE_VERSION = /("pc"\s*:\s*\{\s*\n\s*"name"\s*:\s*"micshare-pc-ui",\s*\n\s*"version"\s*:\s*")([^"]+)(")/;
+// Lockfile próprio de `web/` (a página do GitHub Pages): mesma forma do
+// lockfile raiz, mas o pacote `""` se chama `micshare-web`.
+const WEB_LOCK_PACKAGE_VERSION = /("packages"\s*:\s*\{\s*\n\s*""\s*:\s*\{\s*\n\s*"name"\s*:\s*"micshare-web",\s*\n\s*"version"\s*:\s*")([^"]+)(")/;
+// Página estática: a versão aparece no hero e no rodapé ("Micshare v0.7.0").
+const WEB_HTML_VERSION = /(Micshare v)(\d+\.\d+\.\d+)/g;
 
 const EDITORS = {
   'pc/src-tauri/Cargo.toml': {
@@ -91,6 +96,35 @@ const EDITORS = {
       c
         .replace(/(versionName\s*=\s*")[^"]+(")/, `$1${v}$2`)
         .replace(/(versionCode\s*=\s*)\d+/, `$1${versionCode(v)}`),
+  },
+
+  // Página do GitHub Pages (`web/`): a versão exibida no hero/rodapé e a
+  // dos metadados do pacote saem todas do mesmo comando.
+  'web/package.json': {
+    get: (c) => c.match(/^\s*"version"\s*:\s*"([^"]+)"/m)?.[1],
+    set: (c, v) => c.replace(/^(\s*"version"\s*:\s*")[^"]+(")/m, `$1${v}$2`),
+  },
+
+  'web/package-lock.json': {
+    get: (c) => {
+      const root = c.match(LOCK_ROOT_VERSION)?.[1];
+      const pkg = c.match(WEB_LOCK_PACKAGE_VERSION)?.[2];
+      if (root && root === pkg) return root;
+      return [root, pkg].map((v) => v ?? '?').join('/');
+    },
+    set: (c, v) =>
+      c
+        .replace(/^(\s*"version"\s*:\s*")[^"]+(")/m, `$1${v}$2`)
+        .replace(WEB_LOCK_PACKAGE_VERSION, `$1${v}$3`),
+  },
+
+  'web/index.html': {
+    get: (c) => {
+      const versions = [...c.matchAll(WEB_HTML_VERSION)].map((m) => m[2]);
+      if (versions.length === 0) return undefined;
+      return versions.every((v) => v === versions[0]) ? versions[0] : versions.join('/');
+    },
+    set: (c, v) => c.replace(WEB_HTML_VERSION, `$1${v}`),
   },
 };
 
