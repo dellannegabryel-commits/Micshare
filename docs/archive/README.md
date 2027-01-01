@@ -13,6 +13,7 @@ O que **não** está aqui (e continua valendo):
 | Metodologia de latência | [`docs/latencia.md`](../latencia.md) |
 | Briefing original | [`docs/briefing-original.md`](../briefing-original.md) |
 | Operação de segredos | [`docs/operacao-segredos.md`](../operacao-segredos.md) |
+| Decisões de UX em aberto | [`docs/decisoes-ux.md`](../decisoes-ux.md) |
 
 ## Conteúdo
 

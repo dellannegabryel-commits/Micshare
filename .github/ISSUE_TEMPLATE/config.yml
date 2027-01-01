@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Reportar vulnerabilidade (privado)
+    url: https://github.com/dellannegabryel-commits/Micshare/security/advisories/new
+    about: Não abra issue pública para falhas de segurança. Ver SECURITY.md.
+  - name: Guia de contribuição
+    url: https://github.com/dellannegabryel-commits/Micshare/blob/main/CONTRIBUTING.md
+    about: Checks locais, regras do design system e do protocolo antes de abrir um PR.

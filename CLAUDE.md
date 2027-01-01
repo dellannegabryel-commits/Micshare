@@ -127,8 +127,8 @@ código do protocolo (`pc/src-tauri/src/protocol/`, `mobile/.../protocol/`,
 npm run typecheck          # Type-check pc
 npm run tokens:build       # Regenerate the design system (CSS + Kotlin + Swift) from tokens.json
 npm run tokens:check       # Fail if the generated tokens are out of date (runs in CI)
-node scripts/set-version.mjs 0.6.0         # Bump the version in every manifest
-node scripts/set-version.mjs --check 0.6.0 # Verify version consistency
+node scripts/set-version.mjs 0.7.0         # Bump the version in every manifest + Pages
+node scripts/set-version.mjs --check 0.7.0 # Verify version consistency
 ```
 
 ### PC Server UI (Tauri - pc)
@@ -197,7 +197,7 @@ cd mobile
 - The two links are independent: the WS control link (`:41236`) can die while the UDP audio link (`:41235`) keeps sending (`Phase.ControlLost`). The phone only knows it is **emitting** — the PC's allowlist drops the IP when its control session ends, so the UI says "enviando sem confirmação", never "recebendo"
 - `TestTone` plays the 1 kHz beep used by the acoustic measurement (`scripts/onset-diff.py`)
 
-## Current Status (v0.6.0)
+## Current Status (v0.7.0)
 
 - **Phase 0 (Foundation)**: ✅ Complete — docs, architecture, protocol, kanban board
 - **Phase 1 (PoC Audio)**: ✅ GO — automated integration test passes (500 frames, 5% drop, 44 fps avg, 4.6% loss, 0 crashes)
@@ -206,9 +206,10 @@ cd mobile
 - **Phase 5 (PC UI - Tauri)**: ✅ Complete — Rust + Tauri 2 native binary with MSI/NSIS installers
 - **Jitter buffer**: PLC limited to 3 frames with linear fade — a lost packet no longer clicks; adaptive target from the p95 of `capture_ts` deltas
 - **Latency**: instrumented by software (`latencyMs`, `latencyP95Ms` in `stats`); acoustic Method A still needs a manual run with hardware (`TestTone` + `scripts/onset-diff.py`)
-- **CI**: `.github/workflows/ci.yml` runs Rust (fmt/clippy/test, with `cmake` for the bundled libopus), Node (typecheck), Android (unit tests + `:app:externalNativeBuildDebug`, so the NDK build is checked on every push) and iOS (wire-format contract tests + the copy-sync guard) on push and pull_request; `.github/workflows/release.yml` publishes from a `v*.*.*` tag on `main`
+- **CI**: `.github/workflows/ci.yml` runs Rust (fmt/clippy/test, with `cmake` for the bundled libopus), Node (typecheck, `tokens:check`, diagnostics redaction check, PC build, web build), Android (unit tests + `:app:externalNativeBuildDebug`, so the NDK build is checked on every push) and iOS (`swift package describe` + wire-format contract tests) on push and pull_request; `.github/workflows/release.yml` publishes from a `v*.*.*` tag on `main`; `.github/workflows/pages.yml` deploys `web/` to GitHub Pages on push to `main` or `workflow_dispatch`
 - **Phase 8 (Opus)**: implemented in v0.6.0 across PC (decoder in ingest), Android (vendored libopus over NDK/JNI) and iOS (native `AVAudioConverter`), with runtime probes gating the codec selectors
-- **Next**: hardware validation of Opus (device matrix + latency gate) and the remaining polish (tray icon, auto-start, code signing)
+- **v0.7.0 (UI/UX + Pages)**: design system (`packages/tokens`), Console de Mesa (VU/PPM meter, telemetry, diagnostics with redaction, loopback test, tray), Transmissor de Bolso (Android + iOS: 10 ms reactive ring, GO LIVE/MUTED haptics, transcript sheet, partial link states), GitHub Pages page (`web/`). See `docs/decisoes-ux.md` for open UX decisions
+- **Next**: hardware validation of Opus (device matrix + latency gate), acoustic Method A, iOS app build on a Mac, and the remaining polish (auto-start, code signing)
 
 ## Testing Notes
 

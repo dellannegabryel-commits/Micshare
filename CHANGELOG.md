@@ -2,8 +2,11 @@
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-31
+
 ### Added
 
+- **Página do GitHub Pages** (`web/`, Vite + TypeScript sem framework): ficha técnica com hero assimétrico e downloads, simulador de latência/jitter buffer e header de 16 bytes, diagrama de 4 etapas, comparativo LAN vs. nuvem/Bluetooth (ordem de grandeza, marcado como estimativa) e "Estado Real" com matriz de drivers e firewall em 3 passos. Deploy em `.github/workflows/pages.yml` (push na `main`), com os tokens do design system
 - **Design system "Estúdio Acústico Analógico-Digital"** (`packages/tokens/`): uma fonte de verdade (`tokens.json`) com cor, tipografia, espaçamento e raio, e um gerador sem dependências que emite CSS (PC e página), Kotlin (Compose) e Swift (SwiftUI). Os artefatos são versionados — o build mobile não depende do Node — e o CI roda `npm run tokens:check` para barrar drift
 - **Console de Mesa** (PC): top bar de 44 px (host LAN, IP, seletor do sink virtual, beacon `:41234`, bandeja e mini-strip), medidor horizontal de pico/RMS com peak hold e marcas em dBFS, faixa única de telemetria (RTT, jitter buffer, perda, formato do PCM) e coluna de entorno com dispositivos conectados, autoteste de loopback e cópia do diagnóstico
 - **Medidor de nível real no PC** (`audio/level.rs`): pico, RMS e peak hold em dBFS, medidos no ingest depois do ganho remoto, publicados no evento `meter-level` a 25 Hz. O medidor mostra o que sai no cabo virtual, não o que o celular mandou
@@ -29,6 +32,7 @@
 
 ### Fixed
 
+- **`scripts/set-version.mjs` não conhecia a página**: `web/package.json`, `web/package-lock.json` e o `Micshare v…` do `web/index.html` ficavam presos na versão anterior. Agora entram na mesma verificação (`--check 0.7.0` cobre os três)
 - **`scripts/set-version.mjs`** sincronizava só duas das três versões do `package-lock.json` (a do topo e a de `packages[""]`), deixando `packages.pc` para trás — o lockfile ficava com a versão antiga do workspace. O `--check` também não pegava a divergência. Agora os três têm de concordar
 - **O job Node do CI não buildava o frontend**: rodava só `tsc --noEmit`, que não vê CSS. O PR do Tailwind v4 passou no CI e quebrou o `vite build` — a quebra só apareceria no release. O job agora roda `npm --prefix pc run build` também
 

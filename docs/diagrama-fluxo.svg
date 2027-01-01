@@ -1,0 +1,88 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 250" width="1120" height="250" role="img" aria-labelledby="ms-title ms-desc">
+  <title id="ms-title">Fluxo do sinal do Micshare</title>
+  <desc id="ms-desc">Quatro etapas: captura no celular em frames de 10 ms, transporte UDP unicast na porta 41235, jitter buffer no PC com alvo adaptativo de 2 a 8 frames, e saída pelo sink virtual (VB-Cable no Windows, PipeWire no Linux, BlackHole no macOS). Beacon UDP broadcast na porta 41234 e controle WebSocket na porta 41236 correm em paralelo.</desc>
+
+  <style>
+    .bg { fill: #0E100F; }
+    .panel { fill: #161918; stroke: rgba(235, 232, 224, 0.09); stroke-width: 1; }
+    .label { fill: #9A968C; font: 500 11px "IBM Plex Mono", ui-monospace, Menlo, Consolas, monospace; letter-spacing: 0.08em; }
+    .value { fill: #EBE8E0; font: 400 13px "IBM Plex Mono", ui-monospace, Menlo, Consolas, monospace; }
+    .small { fill: #6A665E; font: 400 11px "IBM Plex Mono", ui-monospace, Menlo, Consolas, monospace; }
+    .title { fill: #EBE8E0; font: 600 15px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+    .accent { fill: #E07A38; }
+    .link { stroke: #E07A38; stroke-width: 1.5; fill: none; }
+    .cable { stroke: rgba(235, 232, 224, 0.16); stroke-width: 1; stroke-dasharray: 4 4; fill: none; }
+    .lane { stroke: rgba(235, 232, 224, 0.16); stroke-width: 1; fill: none; }
+    .dot { fill: #6FA385; }
+    .dot-dim { fill: #6A665E; }
+  </style>
+
+  <rect class="bg" x="0" y="0" width="1120" height="250" rx="10"/>
+
+  <!-- 01 · Mic -->
+  <g transform="translate(24,60)">
+    <rect class="panel" x="0" y="0" width="210" height="96" rx="10"/>
+    <text class="label" x="16" y="26">01 · MIC</text>
+    <text class="title" x="16" y="52">Celular</text>
+    <text class="small" x="16" y="74">PCM s16le · 48 kHz · mono</text>
+    <text class="value" x="16" y="90">10 ms = 480 amostras</text>
+  </g>
+
+  <!-- seta 1 -->
+  <g>
+    <line class="link" x1="234" y1="108" x2="318" y2="108"/>
+    <path class="link" d="M 312 102 L 320 108 L 312 114" fill="none"/>
+    <text class="value" x="277" y="98" text-anchor="middle">960 B</text>
+  </g>
+
+  <!-- 02 · UDP -->
+  <g transform="translate(322,60)">
+    <rect class="panel" x="0" y="0" width="210" height="96" rx="10"/>
+    <text class="label" x="16" y="26">02 · UDP UNICAST</text>
+    <text class="title" x="16" y="52">:41235</text>
+    <text class="small" x="16" y="74">header 16 B BE + payload</text>
+    <text class="value" x="16" y="90">magic 0x4D53 · v1</text>
+  </g>
+
+  <!-- seta 2 -->
+  <g>
+    <line class="link" x1="532" y1="108" x2="616" y2="108"/>
+    <path class="link" d="M 610 102 L 618 108 L 610 114" fill="none"/>
+    <text class="value" x="575" y="98" text-anchor="middle">seq++</text>
+  </g>
+
+  <!-- 03 · Jitter Buffer -->
+  <g transform="translate(620,60)">
+    <rect class="panel" x="0" y="0" width="230" height="96" rx="10"/>
+    <text class="label" x="16" y="26">03 · PC · RUST</text>
+    <text class="title" x="16" y="52">Jitter Buffer</text>
+    <text class="small" x="16" y="74">alvo p95: 2–8 frames</text>
+    <text class="value" x="16" y="90">PLC ≤ 3 frames · fade</text>
+  </g>
+
+  <!-- seta 3 -->
+  <g>
+    <line class="link" x1="850" y1="108" x2="934" y2="108"/>
+    <path class="link" d="M 928 102 L 936 108 L 928 114" fill="none"/>
+    <text class="value" x="893" y="98" text-anchor="middle">fade</text>
+  </g>
+
+  <!-- 04 · Sink -->
+  <g transform="translate(938,60)">
+    <rect class="panel" x="0" y="0" width="158" height="96" rx="10"/>
+    <text class="label" x="16" y="26">04 · SINK</text>
+    <text class="title" x="16" y="52">Cabo virtual</text>
+    <text class="small" x="16" y="74">Win: VB-Cable</text>
+    <text class="small" x="16" y="90">Linux: PipeWire</text>
+  </g>
+
+  <!-- lane de controle/descoberta -->
+  <line class="cable" x1="70" y1="190" x2="760" y2="190"/>
+  <circle class="dot" cx="70" cy="190" r="3"/>
+  <text class="small" x="82" y="194">UDP broadcast :41234 · beacon 1 Hz</text>
+  <line class="cable" x1="320" y1="214" x2="760" y2="214"/>
+  <circle class="dot dot-dim" cx="320" cy="214" r="3"/>
+  <text class="small" x="332" y="218">WebSocket :41236 · hello / welcome · mute · volume · stats</text>
+  <text class="small" x="1000" y="194" text-anchor="middle">Discord / OBS</text>
+  <text class="small" x="1000" y="218" text-anchor="middle">veem um mic comum</text>
+</svg>

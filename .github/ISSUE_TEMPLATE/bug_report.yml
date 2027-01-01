@@ -1,0 +1,90 @@
+name: Bug report
+description: Algo não funciona como documentado (áudio, conexão, UI, build)
+title: "[bug] "
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Obrigado por reportar. **Não** inclua segredos, IPs públicos nem gravações
+        de outras pessoas. Para vulnerabilidades, use o Security Advisories — ver
+        `SECURITY.md`.
+
+  - type: dropdown
+    id: component
+    attributes:
+      label: Componente
+      options:
+        - PC — Console de Mesa (Rust/Tauri)
+        - Android — Transmissor de Bolso
+        - iOS — Transmissor de Bolso
+        - Descoberta / rede (UDP :41234, :41235, WS :41236)
+        - Página de GitHub Pages
+        - Build / CI
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: Versão do app
+      description: Onde ver — rodapé do console, "Sobre" no Android, nome do arquivo da release.
+      placeholder: "0.7.0"
+    validations:
+      required: true
+
+  - type: input
+    id: environment
+    attributes:
+      label: Ambiente
+      description: Sistema operacional do PC e modelo/versão do Android ou iPhone.
+      placeholder: "Windows 11 23H2 · Pixel 7, Android 14"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: virtual_cable
+    attributes:
+      label: Cabo virtual instalado no PC
+      options:
+        - VB-Cable (Windows)
+        - PipeWire — module-null-sink / pw-loopback (Linux)
+        - BlackHole (macOS)
+        - Nenhum
+        - Outro
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Passos para reproduzir
+      placeholder: |
+        1. Abrir o console no PC
+        2. Abrir o app no celular e tocar em CONECTAR
+        3. ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: O que você esperava
+    validations:
+      required: true
+
+  - type: textarea
+    id: actual
+    attributes:
+      label: O que aconteceu
+      description: Se possível, cole o diagnóstico do console (botão "Copiar diagnóstico" — nome/IP ficam ocultos por padrão) ou o trecho relevante do log.
+    validations:
+      required: true
+
+  - type: textarea
+    id: extra
+    attributes:
+      label: Informações adicionais
+      description: Capturas de tela, topologia da rede (Wi-Fi 2,4/5 GHz, roteador, AP isolation), resultado do loopback local.
+    validations:
+      required: false
